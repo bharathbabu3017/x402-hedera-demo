@@ -73,3 +73,45 @@ export const buildInput = (
 
     return input;
 };
+
+/** The fields of an x402 payment requirement the buyer checks before signing. */
+export interface ChallengeTerms {
+    amount: string;
+    asset: string;
+    payTo: string;
+}
+
+export interface ExpectedTerms {
+    slug: string;
+    priceAmount: number;
+    priceAsset: string;
+    payToAccount: string;
+}
+
+/**
+ * The budget guard checks the registry's price before any payment. This checks
+ * what the 402 challenge is actually asking us to sign — so a gateway that
+ * quotes one price and demands another, or redirects payment to someone else,
+ * is refused before a signature exists. Returns a reason, or null if it's fine.
+ */
+export const challengeProblem = (
+    terms: ChallengeTerms,
+    expected: ExpectedTerms,
+): string | null => {
+    if (terms.asset !== expected.priceAsset) {
+        return `${expected.slug}: challenge asks for asset ${terms.asset}, listing is priced in ${expected.priceAsset}`;
+    }
+    let amount: bigint;
+    try {
+        amount = BigInt(terms.amount);
+    } catch {
+        return `${expected.slug}: challenge amount '${terms.amount}' is not a whole number`;
+    }
+    if (amount > BigInt(expected.priceAmount)) {
+        return `${expected.slug}: challenge asks for ${terms.amount}, listing price is ${expected.priceAmount}`;
+    }
+    if (terms.payTo !== expected.payToAccount) {
+        return `${expected.slug}: challenge pays ${terms.payTo}, listing pays ${expected.payToAccount}`;
+    }
+    return null;
+};

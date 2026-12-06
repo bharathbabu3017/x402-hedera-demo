@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
     buildInput,
+    challengeProblem,
     extractText,
     PlanError,
     projectedCost,
@@ -108,5 +109,39 @@ describe("buildInput", () => {
         });
         const built = buildInput(step({ input: [{ name: "count", value: "abc" }] }), numeric, []);
         expect(built).toEqual({ count: "abc" });
+    });
+});
+
+describe("challengeProblem", () => {
+    const expected = {
+        slug: "sentiment",
+        priceAmount: 2_000_000,
+        priceAsset: "0.0.0",
+        payToAccount: "0.0.2222",
+    };
+    const ok = { amount: "2000000", asset: "0.0.0", payTo: "0.0.2222" };
+
+    it("accepts a challenge matching the listing", () => {
+        expect(challengeProblem(ok, expected)).toBeNull();
+    });
+
+    it("accepts a challenge cheaper than the listing", () => {
+        expect(challengeProblem({ ...ok, amount: "1000000" }, expected)).toBeNull();
+    });
+
+    it("refuses a challenge above the listed price", () => {
+        expect(challengeProblem({ ...ok, amount: "2000001" }, expected)).toMatch(/listing price/);
+    });
+
+    it("refuses a challenge that pays someone else", () => {
+        expect(challengeProblem({ ...ok, payTo: "0.0.6666" }, expected)).toMatch(/pays 0\.0\.6666/);
+    });
+
+    it("refuses a challenge in a different asset", () => {
+        expect(challengeProblem({ ...ok, asset: "0.0.429274" }, expected)).toMatch(/asset/);
+    });
+
+    it("refuses a non-numeric amount", () => {
+        expect(challengeProblem({ ...ok, amount: "lots" }, expected)).toMatch(/whole number/);
     });
 });

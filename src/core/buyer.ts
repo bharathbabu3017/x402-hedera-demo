@@ -10,7 +10,16 @@ import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import { x402Client, x402HTTPClient } from "@x402/core/client";
 import { decodePaymentRequiredHeader } from "@x402/core/http";
 import { hashscanTx } from "./hashscan.js";
-import { buildInput, PlanError, projectedCost, unknownSlugs, type PricedListing } from "./plan.js";
+import {
+    buildInput,
+    challengeProblem,
+    PlanError,
+    projectedCost,
+    unknownSlugs,
+    type ExpectedTerms,
+    type PricedListing,
+} from "./plan.js";
+import { HBAR_ASSET } from "./listing.js";
 
 export const PLANNER_MODEL = "claude-opus-5";
 
@@ -239,6 +248,15 @@ export async function* runTask(
     );
     const x402 = new x402Client().register("hedera:*", new ExactHederaScheme(signer));
 
+    // Set per step, read by the hook below: what this hire should cost and who
+    // it should pay, according to the listing the plan was priced from.
+    let expected: ExpectedTerms | undefined;
+    x402.onBeforePaymentCreation(async ({ selectedRequirements }) => {
+        if (!expected) return { abort: true, reason: "No listing to check the payment against" };
+        const problem = challengeProblem(selectedRequirements, expected);
+        return problem ? { abort: true, reason: problem } : undefined;
+    });
+
     // `wrapFetchWithPayment` handles 402 → sign → retry internally, so the
     // challenge never surfaces to the caller. Passing it a recording fetch lets
     // us watch the exchange go past and show it — which is most of what makes
@@ -286,6 +304,12 @@ export async function* runTask(
         }
 
         exchange = {};
+        expected = {
+            slug: listing.slug,
+            priceAmount: listing.priceTinybar,
+            priceAsset: HBAR_ASSET,
+            payToAccount: listing.payToAccount,
+        };
         let res: Response;
         try {
             res = await pay(`${config.gatewayUrl}/a/${step.slug}`, {
