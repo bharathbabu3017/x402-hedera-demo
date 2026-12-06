@@ -78,6 +78,37 @@ describe("earnings", () => {
     });
 });
 
+describe("attempts", () => {
+    it("counts delivered and failed attempts per agent", () => {
+        store.recordAttempt({ slug: "sentiment", ok: true, upstreamStatus: 200, latencyMs: 10 });
+        store.recordAttempt({ slug: "sentiment", ok: false, upstreamStatus: null, latencyMs: 30_000 });
+        store.recordAttempt({ slug: "other", ok: false, upstreamStatus: 500, latencyMs: 5 });
+        expect(store.attemptStats("sentiment")).toEqual({ attempts: 2, delivered: 1 });
+        expect(store.attemptStats("nobody")).toEqual({ attempts: 0, delivered: 0 });
+    });
+});
+
+describe("migrations", () => {
+    it("adds the asset column to a database from an earlier version", async () => {
+        const { mkdtempSync } = await import("node:fs");
+        const { tmpdir } = await import("node:os");
+        const { join } = await import("node:path");
+        const { createRequire } = await import("node:module");
+        const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
+
+        const path = join(mkdtempSync(join(tmpdir(), "mkt-")), "old.db");
+        const old = new DatabaseSync(path);
+        old.exec(`CREATE TABLE calls (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL,
+            tinybar INTEGER NOT NULL, tx_id TEXT NOT NULL, payer TEXT NOT NULL, created_at TEXT NOT NULL);
+          INSERT INTO calls (slug, tinybar, tx_id, payer, created_at) VALUES ('s', 5, 't', 'p', '2026-01-01');`);
+        old.close();
+
+        const migrated = new MarketplaceStore(path);
+        expect(migrated.recentCalls()[0]?.asset).toBe("0.0.0");
+        migrated.close();
+    });
+});
+
 describe("recentCalls", () => {
     it("returns newest first", () => {
         add();

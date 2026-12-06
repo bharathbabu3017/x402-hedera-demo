@@ -14,9 +14,21 @@ const { DatabaseSync } = createRequire(import.meta.url)(
 export interface PaidCall {
     id: number;
     slug: string;
+    /** Amount actually settled, in the asset's smallest unit (tinybars for HBAR). */
     tinybar: number;
+    /** `0.0.0` for HBAR, otherwise an HTS token id. */
+    asset: string;
     txId: string;
     payer: string;
+    createdAt: string;
+}
+
+export interface Attempt {
+    slug: string;
+    ok: boolean;
+    /** null when the seller was unreachable or timed out. */
+    upstreamStatus: number | null;
+    latencyMs: number;
     createdAt: string;
 }
 
@@ -92,7 +104,27 @@ export class MarketplaceStore {
       );
       CREATE INDEX IF NOT EXISTS idx_calls_slug ON calls(slug);
       CREATE INDEX IF NOT EXISTS idx_calls_created ON calls(created_at DESC);
+      -- Every hire that reached a seller, paid or not. The calls ledger only
+      -- holds successes, so without this a failing agent looks spotless.
+      CREATE TABLE IF NOT EXISTS attempts (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        slug            TEXT NOT NULL,
+        ok              INTEGER NOT NULL,
+        upstream_status INTEGER,
+        latency_ms      INTEGER NOT NULL,
+        created_at      TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_attempts_slug ON attempts(slug);
     `);
+        this.addColumnIfMissing("calls", "asset", "TEXT NOT NULL DEFAULT '0.0.0'");
+    }
+
+    /** Additive migrations for databases created by earlier versions. */
+    private addColumnIfMissing(table: string, column: string, definition: string): void {
+        const columns = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+        if (!columns.some((c) => c.name === column)) {
+            this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+        }
     }
 
     list(): PublicListing[] {
@@ -190,24 +222,57 @@ export class MarketplaceStore {
     }
 
     /** Records a settled payment. This ledger is what the activity feed and earnings read from. */
-    recordCall(call: Omit<PaidCall, "id" | "createdAt">): void {
+    recordCall(call: Omit<PaidCall, "id" | "createdAt" | "asset"> & { asset?: string }): void {
         this.db
             .prepare(
-                `INSERT INTO calls (slug, tinybar, tx_id, payer, created_at) VALUES (?, ?, ?, ?, ?)`,
+                `INSERT INTO calls (slug, tinybar, asset, tx_id, payer, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
             )
-            .run(call.slug, call.tinybar, call.txId, call.payer, new Date().toISOString());
+            .run(
+                call.slug,
+                call.tinybar,
+                call.asset ?? "0.0.0",
+                call.txId,
+                call.payer,
+                new Date().toISOString(),
+            );
+    }
+
+    /** Records one hire that reached the seller's endpoint, whether or not it delivered. */
+    recordAttempt(attempt: Omit<Attempt, "createdAt">): void {
+        this.db
+            .prepare(
+                `INSERT INTO attempts (slug, ok, upstream_status, latency_ms, created_at) VALUES (?, ?, ?, ?, ?)`,
+            )
+            .run(
+                attempt.slug,
+                attempt.ok ? 1 : 0,
+                attempt.upstreamStatus,
+                attempt.latencyMs,
+                new Date().toISOString(),
+            );
+    }
+
+    /** Local delivery stats — the fallback when no HCS receipt topic is configured. */
+    attemptStats(slug: string): { attempts: number; delivered: number } {
+        const row = this.db
+            .prepare(
+                `SELECT COUNT(*) AS attempts, COALESCE(SUM(ok), 0) AS delivered FROM attempts WHERE slug = ?`,
+            )
+            .get(slug) as { attempts: number; delivered: number };
+        return { attempts: row.attempts, delivered: row.delivered };
     }
 
     recentCalls(limit = 50): PaidCall[] {
         const rows = this.db
             .prepare(
-                `SELECT id, slug, tinybar, tx_id, payer, created_at
+                `SELECT id, slug, tinybar, asset, tx_id, payer, created_at
          FROM calls ORDER BY id DESC LIMIT ?`,
             )
             .all(limit) as unknown as Array<{
             id: number;
             slug: string;
             tinybar: number;
+            asset: string;
             tx_id: string;
             payer: string;
             created_at: string;
@@ -216,6 +281,7 @@ export class MarketplaceStore {
             id: r.id,
             slug: r.slug,
             tinybar: r.tinybar,
+            asset: r.asset,
             txId: r.tx_id,
             payer: r.payer,
             createdAt: r.created_at,

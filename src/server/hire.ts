@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { decodePaymentResponseHeader } from "@x402/core/http";
 import type { MarketplaceStore } from "../core/store.js";
-import { slugFromPath, validateInput } from "../core/listing.js";
+import { priceFor, slugFromPath, validateInput } from "../core/listing.js";
 
 /** How long a seller's endpoint has to answer before we call it a failure. */
 const UPSTREAM_TIMEOUT_MS = 30_000;
@@ -39,22 +39,26 @@ export const preValidateHire =
 export const recordSettlement =
     (store: MarketplaceStore): MiddlewareHandler =>
     async (c, next) => {
+        const slug = c.req.param("slug") ?? slugFromPath(c.req.path);
+        // Snapshot the price the paywall is about to demand. Reading the listing
+        // after settlement would record whatever the seller has changed it to
+        // since, not what this buyer actually paid.
+        const listing = store.get(slug);
+        const demanded = listing ? priceFor(listing) : undefined;
+
         await next();
 
         const header = c.res.headers.get("payment-response");
-        if (!header) return;
+        if (!header || !demanded) return;
 
         try {
             const settlement = decodePaymentResponseHeader(header);
             if (!settlement.success) return;
 
-            const slug = c.req.param("slug") ?? slugFromPath(c.req.path);
-            const listing = store.get(slug);
-            if (!listing) return;
-
             store.recordCall({
                 slug,
-                tinybar: listing.priceTinybar,
+                tinybar: Number(settlement.amount ?? demanded.amount),
+                asset: demanded.asset,
                 txId: settlement.transaction ?? "",
                 payer: settlement.payer ?? "",
             });
@@ -79,6 +83,10 @@ export const hireHandler =
 
         const body = (await c.req.raw.clone().json()) as Record<string, unknown>;
 
+        const started = Date.now();
+        const attempt = (ok: boolean, upstreamStatus: number | null) =>
+            store.recordAttempt({ slug, ok, upstreamStatus, latencyMs: Date.now() - started });
+
         let upstream: Response;
         try {
             upstream = await fetch(listing.upstreamUrl, {
@@ -89,6 +97,7 @@ export const hireHandler =
             });
         } catch (err) {
             const reason = (err as Error).name === "TimeoutError" ? "timed out" : "was unreachable";
+            attempt(false, null);
             return c.json(
                 { error: `Agent '${slug}' ${reason}`, agent: listing.name, upstreamStatus: null },
                 502,
@@ -96,6 +105,7 @@ export const hireHandler =
         }
 
         if (!upstream.ok) {
+            attempt(false, upstream.status);
             return c.json(
                 {
                     error: `Agent '${slug}' returned ${upstream.status}`,
@@ -110,12 +120,14 @@ export const hireHandler =
         try {
             result = await upstream.json();
         } catch {
+            attempt(false, upstream.status);
             return c.json(
                 { error: `Agent '${slug}' returned a non-JSON body`, agent: listing.name },
                 502,
             );
         }
 
+        attempt(true, upstream.status);
         return c.json({
             agent: { slug: listing.slug, name: listing.name },
             priceTinybar: listing.priceTinybar,

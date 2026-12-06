@@ -284,6 +284,53 @@ describe("upstream failure policy", () => {
         expect(body.result.sentiment).toBe("positive");
         expect(body.agent.slug).toBe("sentiment");
     });
+
+    // Reputation needs failures as well as successes; the paid-call ledger
+    // alone would make a broken agent look perfect.
+    it("records every attempt, delivered or not", async () => {
+        const fetchMock = vi.spyOn(globalThis, "fetch");
+        fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
+        fetchMock.mockResolvedValueOnce(new Response("boom", { status: 500 }));
+        fetchMock.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+
+        await hire();
+        await hire();
+        await hire();
+
+        expect(store.attemptStats("sentiment")).toEqual({ attempts: 3, delivered: 1 });
+    });
+});
+
+describe("settlement recorder", () => {
+    it("records the price demanded at hire time, not a later edit", async () => {
+        const { recordSettlement } = await import("../src/server/hire.js");
+        const { Hono } = await import("hono");
+        const { encodePaymentResponseHeader } = await import("@x402/core/http");
+
+        store.insert(draftToListing(draft), newOwnerToken());
+        const recorderApp = new Hono();
+        recorderApp.use("/a/:slug", recordSettlement(store));
+        recorderApp.post("/a/:slug", (c) => {
+            // The seller edits the price mid-request; the buyer already paid the old one.
+            store.update("sentiment", { priceTinybar: 9_000_000 });
+            c.header(
+                "payment-response",
+                encodePaymentResponseHeader({
+                    success: true,
+                    transaction: "0.0.1@1.2",
+                    network: "hedera:testnet",
+                    payer: "0.0.9",
+                }),
+            );
+            return c.json({ ok: true });
+        });
+
+        await recorderApp.request("/a/sentiment", { method: "POST" });
+
+        const [call] = store.recentCalls();
+        expect(call?.tinybar).toBe(2_000_000);
+        expect(call?.asset).toBe("0.0.0");
+    });
 });
 
 describe("activity feed", () => {
