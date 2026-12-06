@@ -272,6 +272,29 @@ export class MarketplaceStore {
             );
     }
 
+    /** One agent's most recent attempts, newest first — the track record without HCS. */
+    recentAttempts(slug: string, limit = 20): Attempt[] {
+        const rows = this.db
+            .prepare(
+                `SELECT slug, ok, upstream_status, latency_ms, created_at FROM attempts
+         WHERE slug = ? ORDER BY id DESC LIMIT ?`,
+            )
+            .all(slug, limit) as Array<{
+            slug: string;
+            ok: number;
+            upstream_status: number | null;
+            latency_ms: number;
+            created_at: string;
+        }>;
+        return rows.map((r) => ({
+            slug: r.slug,
+            ok: r.ok === 1,
+            upstreamStatus: r.upstream_status,
+            latencyMs: r.latency_ms,
+            createdAt: r.created_at,
+        }));
+    }
+
     /** Local delivery stats — the fallback when no HCS receipt topic is configured. */
     attemptStats(slug: string): { attempts: number; delivered: number; avgLatencyMs: number | null } {
         const row = this.db

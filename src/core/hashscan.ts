@@ -37,6 +37,14 @@ export const hashscanTx = (txId: string): string =>
 export const hashscanAccount = (accountId: string): string =>
     `${EXPLORER}/account/${accountId}`;
 
+/**
+ * Every HCS message is its own transaction, and HashScan resolves a consensus
+ * timestamp to it — so this links to one exact receipt. (HashScan has no
+ * per-message route under /topic/.)
+ */
+export const hashscanConsensus = (consensusTimestamp: string): string =>
+    `${EXPLORER}/transaction/${consensusTimestamp}`;
+
 export const hashscanTopic = (topicId: string): string => `${EXPLORER}/topic/${topicId}`;
 
 /** The mirror node REST API wants the same dashed form. */

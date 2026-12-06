@@ -425,6 +425,63 @@ describe("hcs receipts", () => {
     });
 });
 
+describe("track record endpoint", () => {
+    it("links each HCS receipt and payment to HashScan", async () => {
+        const { ReputationService } = await import("../src/core/reputation.js");
+        store = new MarketplaceStore(":memory:");
+        const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () =>
+            Response.json({
+                messages: [
+                    {
+                        message: Buffer.from(
+                            JSON.stringify({
+                                v: 1, slug: "sentiment", ok: true, upstreamStatus: 200, latencyMs: 40,
+                                amount: "20000", asset: "0.0.429274", payTo: "0.0.2222",
+                                txId: "0.0.7162784@1796563615.041043424",
+                            }),
+                        ).toString("base64"),
+                        sequence_number: 6,
+                        consensus_timestamp: "1796563622.696513573",
+                    },
+                ],
+                links: { next: null },
+            }),
+        );
+        app = createApp({
+            store,
+            config,
+            verifyAccount: async () => true,
+            enablePayments: false,
+            reputation: new ReputationService({
+                store,
+                mirrorNodeUrl: "https://m",
+                topicId: "0.0.11762721",
+                fetchImpl,
+            }),
+        });
+        store.insert(draftToListing(draft), newOwnerToken());
+
+        const body = await json<{
+            source: string;
+            topicUrl: string;
+            receipts: Array<{ txUrl: string; receiptUrl: string; asset: string; sequence: number }>;
+        }>(await app.request("/registry/sentiment/receipts"));
+
+        expect(body.source).toBe("hcs");
+        expect(body.topicUrl).toBe("https://hashscan.io/testnet/topic/0.0.11762721");
+        expect(body.receipts[0]).toMatchObject({
+            sequence: 6,
+            asset: "0.0.429274",
+            receiptUrl: "https://hashscan.io/testnet/transaction/1796563622.696513573",
+            txUrl: "https://hashscan.io/testnet/transaction/0.0.7162784-1796563615-041043424",
+        });
+    });
+
+    it("404s an unknown agent", async () => {
+        expect((await app.request("/registry/nope/receipts")).status).toBe(404);
+    });
+});
+
 describe("registry reputation", () => {
     it("attaches each agent's track record to the listing", async () => {
         store.insert(draftToListing(draft), newOwnerToken());

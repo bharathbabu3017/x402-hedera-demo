@@ -19,8 +19,10 @@ const receipt = (over: Partial<HireReceipt> = {}): HireReceipt => ({
 /** The mirror node returns topic messages base64-encoded. */
 const page = (receipts: unknown[], next: string | null = null) =>
     Response.json({
-        messages: receipts.map((r) => ({
+        messages: receipts.map((r, i) => ({
             message: Buffer.from(typeof r === "string" ? r : JSON.stringify(r)).toString("base64"),
+            sequence_number: receipts.length - i,
+            consensus_timestamp: `${1796563600 + receipts.length - i}.000000001`,
         })),
         links: { next },
     });
@@ -153,5 +155,50 @@ describe("ReputationService", () => {
             successRate: null,
         });
         warn.mockRestore();
+    });
+});
+
+describe("track record", () => {
+    it("lists one agent's receipts newest first, with their place on the topic", async () => {
+        const service = new ReputationService({
+            store: new MarketplaceStore(":memory:"),
+            mirrorNodeUrl: "https://m",
+            topicId: "0.0.5",
+            fetchImpl: vi.fn<typeof fetch>().mockImplementation(async () =>
+                page([
+                    receipt({ ok: false, txId: undefined, amount: "0", upstreamStatus: null }),
+                    receipt({ slug: "other" }),
+                    receipt(),
+                ]),
+            ),
+        });
+
+        const entries = await service.recentFor("sentiment");
+        expect(entries).toHaveLength(2);
+        expect(entries[0]).toMatchObject({
+            source: "hcs",
+            ok: false,
+            amount: "0",
+            sequence: 3,
+            consensusTimestamp: "1796563603.000000001",
+            at: new Date(1796563603 * 1000).toISOString(),
+        });
+        expect(entries[0]?.txId).toBeUndefined();
+        expect(entries[1]).toMatchObject({ ok: true, txId: "0.0.1@1.2", sequence: 1 });
+        expect(await service.recentFor("sentiment", 1)).toHaveLength(1);
+    });
+
+    it("falls back to the local log without a topic", async () => {
+        const store = new MarketplaceStore(":memory:");
+        store.recordAttempt({ slug: "sentiment", ok: true, upstreamStatus: 200, latencyMs: 10 });
+        store.recordAttempt({ slug: "sentiment", ok: false, upstreamStatus: 500, latencyMs: 20 });
+        const service = new ReputationService({ store, mirrorNodeUrl: "https://m" });
+
+        const entries = await service.recentFor("sentiment");
+        expect(entries.map((e) => [e.source, e.ok, e.upstreamStatus])).toEqual([
+            ["local", false, 500],
+            ["local", true, 200],
+        ]);
+        expect(entries[0]?.consensusTimestamp).toBeUndefined();
     });
 });

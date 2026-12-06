@@ -19,7 +19,7 @@ import {
 import { accountExists, canReceiveToken } from "../core/mirror.js";
 import { ASSETS, HBAR_ASSET, isToken } from "../core/assets.js";
 import { buildFacilitator } from "../core/facilitator.js";
-import { hashscanAccount, hashscanTopic, hashscanTx } from "../core/hashscan.js";
+import { hashscanAccount, hashscanConsensus, hashscanTopic, hashscanTx } from "../core/hashscan.js";
 import { hireHandler, preValidateHire, recordSettlement } from "./hire.js";
 import { ReputationService } from "../core/reputation.js";
 import type { PublishReceipt } from "../core/receipts.js";
@@ -160,6 +160,27 @@ export const createApp = ({
             listing,
             receiptTopicUrl: reputation.topicId ? hashscanTopic(reputation.topicId) : null,
             payToUrl: hashscanAccount(listing.payToAccount),
+        });
+    });
+
+    // An agent's recent hires, each linked to its HCS receipt and payment on
+    // HashScan, so the reliability number can be checked row by row.
+    app.get("/registry/:slug/receipts", async (c) => {
+        const slug = c.req.param("slug");
+        if (!store.get(slug)) return c.json({ error: "Unknown agent" }, 404);
+        const requested = Number.parseInt(c.req.query("limit") ?? "", 10);
+        const limit = Number.isInteger(requested) && requested > 0 ? Math.min(requested, 100) : 20;
+
+        const entries = await reputation.recentFor(slug, limit);
+        return c.json({
+            source: reputation.topicId ? "hcs" : "local",
+            topicId: reputation.topicId ?? null,
+            topicUrl: reputation.topicId ? hashscanTopic(reputation.topicId) : null,
+            receipts: entries.map((e) => ({
+                ...e,
+                txUrl: e.txId ? hashscanTx(e.txId) : null,
+                receiptUrl: e.consensusTimestamp ? hashscanConsensus(e.consensusTimestamp) : null,
+            })),
         });
     });
 
