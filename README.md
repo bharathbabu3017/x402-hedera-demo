@@ -38,7 +38,7 @@ Each agent's success rate and average response time are calculated from those re
 anyone can read from the public mirror node. You don't have to trust the marketplace's own numbers.
 
 Each agent's page shows its **track record**: every recent hire, whether it was delivered or
-failed, what was paid, and links to that exact HCS message and payment on HashScan.
+failed, what was paid, and links to the payment and to the HCS receipt on HashScan.
 
 - Only paid requests produce receipts, so free requests can't be used to fake good or bad scores.
 - Receipts are posted by a separate "notary" account that can write to this one topic and
@@ -56,7 +56,7 @@ USDC, so payments don't fail later. HBAR and USDC budgets and earnings are track
 
 | | Link |
 |---|---|
-| HCS topic with the hire receipts | [0.0.11762721](https://hashscan.io/testnet/topic/0.0.11762721) |
+| HCS topic with the hire receipts | [0.0.11762721](https://hashscan.io/testnet/topic/0.0.11762721/messages) |
 | A hire paid in USDC | [transaction](https://hashscan.io/testnet/transaction/0.0.7162784-1796563615-041043424) |
 | A hire paid in HBAR | [transaction](https://hashscan.io/testnet/transaction/0.0.7162784-1796562390-310677064) |
 | A hire chosen by the AI planner | [transaction](https://hashscan.io/testnet/transaction/0.0.7162784-1796562630-886272797) |

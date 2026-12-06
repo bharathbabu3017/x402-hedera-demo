@@ -19,7 +19,7 @@ import {
 import { accountExists, canReceiveToken } from "../core/mirror.js";
 import { ASSETS, HBAR_ASSET, isToken } from "../core/assets.js";
 import { buildFacilitator } from "../core/facilitator.js";
-import { hashscanAccount, hashscanConsensus, hashscanTopic, hashscanTx } from "../core/hashscan.js";
+import { hashscanAccount, hashscanTopic, hashscanTx } from "../core/hashscan.js";
 import { hireHandler, preValidateHire, recordSettlement } from "./hire.js";
 import { ReputationService } from "../core/reputation.js";
 import type { PublishReceipt } from "../core/receipts.js";
@@ -179,7 +179,9 @@ export const createApp = ({
             receipts: entries.map((e) => ({
                 ...e,
                 txUrl: e.txId ? hashscanTx(e.txId) : null,
-                receiptUrl: e.consensusTimestamp ? hashscanConsensus(e.consensusTimestamp) : null,
+                // HashScan has no per-message page, so this opens the topic's
+                // message list; the row's sequence number finds it there.
+                receiptUrl: e.sequence !== undefined && reputation.topicId ? hashscanTopic(reputation.topicId) : null,
             })),
         });
     });

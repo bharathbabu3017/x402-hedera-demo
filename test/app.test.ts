@@ -468,11 +468,11 @@ describe("track record endpoint", () => {
         }>(await app.request("/registry/sentiment/receipts"));
 
         expect(body.source).toBe("hcs");
-        expect(body.topicUrl).toBe("https://hashscan.io/testnet/topic/0.0.11762721");
+        expect(body.topicUrl).toBe("https://hashscan.io/testnet/topic/0.0.11762721/messages");
         expect(body.receipts[0]).toMatchObject({
             sequence: 6,
             asset: "0.0.429274",
-            receiptUrl: "https://hashscan.io/testnet/transaction/1796563622.696513573",
+            receiptUrl: "https://hashscan.io/testnet/topic/0.0.11762721/messages",
             txUrl: "https://hashscan.io/testnet/transaction/0.0.7162784-1796563615-041043424",
         });
     });
