@@ -13,11 +13,13 @@ import { hashscanTx } from "./hashscan.js";
 import {
     buildInput,
     challengeProblem,
+    describeTrackRecord,
     PlanError,
     projectedCost,
     unknownSlugs,
     type ExpectedTerms,
     type PricedListing,
+    type TrackRecord,
 } from "./plan.js";
 import { HBAR_ASSET } from "./listing.js";
 
@@ -59,6 +61,8 @@ export interface Listing extends PricedListing {
     description: string;
     tags: string[];
     payToAccount: string;
+    /** Absent from gateways that predate reputation. */
+    reputation?: TrackRecord;
 }
 
 export interface BuyerConfig {
@@ -139,6 +143,7 @@ const describeCatalogue = (listings: Listing[]): string =>
                 `  price: ${l.priceTinybar} tinybar`,
                 `  does: ${l.description}`,
                 `  inputs: ${fields || "none"}`,
+                `  reliability: ${describeTrackRecord(l.reputation)}`,
             ].join("\n");
         })
         .join("\n");
@@ -167,6 +172,7 @@ Rules:
 - Only use slugs that appear above.
 - Hire the fewest agents that genuinely complete the task; every hire costs real money.
 - When two agents overlap in capability, pick on price unless the task needs the more thorough one, and justify the choice.
+- Weigh reliability too: a failed hire costs nothing but wastes the step. Prefer an agent with a strong delivery record over a cheaper one that often fails, and say so in your reason. Treat "no track record yet" as neutral, not bad.
 - If one agent's output should feed another, order the steps and set usesOutputOf and outputIntoField.
 - Fill every required input field. For a field fed by an earlier step, put a placeholder in the value and set outputIntoField to that field's name.`,
                 },

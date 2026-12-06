@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
     buildInput,
     challengeProblem,
+    describeTrackRecord,
     extractText,
     PlanError,
     projectedCost,
@@ -143,5 +144,23 @@ describe("challengeProblem", () => {
 
     it("refuses a non-numeric amount", () => {
         expect(challengeProblem({ ...ok, amount: "lots" }, expected)).toMatch(/whole number/);
+    });
+});
+
+describe("describeTrackRecord", () => {
+    it("says when there's nothing to go on", () => {
+        expect(describeTrackRecord(undefined)).toBe("no track record yet");
+        expect(
+            describeTrackRecord({ source: "hcs", attempts: 0, delivered: 0, successRate: null, avgLatencyMs: null }),
+        ).toBe("no track record yet");
+    });
+
+    it("summarises delivery, latency and where the numbers come from", () => {
+        expect(
+            describeTrackRecord({ source: "hcs", attempts: 10, delivered: 9, successRate: 0.9, avgLatencyMs: 1234 }),
+        ).toBe("delivered 9/10 paid hires (90%), avg 1.2s (on-ledger HCS receipts)");
+        expect(
+            describeTrackRecord({ source: "local", attempts: 2, delivered: 1, successRate: 0.5, avgLatencyMs: null }),
+        ).toBe("delivered 1/2 paid hires (50%)");
     });
 });

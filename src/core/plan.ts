@@ -115,3 +115,20 @@ export const challengeProblem = (
     }
     return null;
 };
+
+export interface TrackRecord {
+    source: "hcs" | "local";
+    attempts: number;
+    delivered: number;
+    successRate: number | null;
+    avgLatencyMs: number | null;
+}
+
+/** One line the planner reads to weigh reliability against price. */
+export const describeTrackRecord = (rep: TrackRecord | undefined): string => {
+    if (!rep || rep.attempts === 0 || rep.successRate === null) return "no track record yet";
+    const pct = Math.round(rep.successRate * 100);
+    const latency = rep.avgLatencyMs === null ? "" : `, avg ${(rep.avgLatencyMs / 1000).toFixed(1)}s`;
+    const where = rep.source === "hcs" ? " (on-ledger HCS receipts)" : "";
+    return `delivered ${rep.delivered}/${rep.attempts} paid hires (${pct}%)${latency}${where}`;
+};
