@@ -12,9 +12,14 @@ export interface PlanStep {
     outputIntoField: string | null;
 }
 
+import { addTo, HBAR_ASSET, type AssetTotals } from "./assets.js";
+
 export interface PricedListing {
     slug: string;
+    /** In the smallest unit of `priceAsset`. */
     priceTinybar: number;
+    /** Absent on listings from gateways that predate token pricing: HBAR. */
+    priceAsset?: string;
     inputSchema: Record<string, { type: string; required: boolean; description: string }>;
 }
 
@@ -35,6 +40,22 @@ export const projectedCost = (
     steps: PlanStep[],
     bySlug: Map<string, PricedListing>,
 ): number => steps.reduce((sum, step) => sum + (bySlug.get(step.slug)?.priceTinybar ?? 0), 0);
+
+/** Projected spend per asset — HBAR and USDC are budgeted separately, never summed. */
+export const projectedTotals = (
+    steps: PlanStep[],
+    bySlug: Map<string, PricedListing>,
+): AssetTotals =>
+    steps.reduce<AssetTotals>((totals, step) => {
+        const listing = bySlug.get(step.slug);
+        return listing ? addTo(totals, listing.priceAsset ?? HBAR_ASSET, listing.priceTinybar) : totals;
+    }, {});
+
+/** Assets whose projected spend exceeds their budget. An asset with no budget allows nothing. */
+export const overBudget = (projected: AssetTotals, budgets: AssetTotals): string[] =>
+    Object.entries(projected)
+        .filter(([asset, amount]) => amount > (budgets[asset] ?? 0))
+        .map(([asset]) => asset);
 
 export const unknownSlugs = (steps: PlanStep[], bySlug: Map<string, PricedListing>): string[] =>
     steps.filter((step) => !bySlug.has(step.slug)).map((step) => step.slug);

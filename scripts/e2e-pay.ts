@@ -9,7 +9,8 @@ import { wrapFetchWithPayment } from "@x402/fetch";
 import { createClientHederaSigner, PrivateKey } from "@x402/hedera";
 import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import { x402Client, x402HTTPClient } from "@x402/core/client";
-import { hashscanTx, formatHbar } from "../src/core/hashscan.js";
+import { hashscanTx } from "../src/core/hashscan.js";
+import { formatAmount } from "../src/core/assets.js";
 
 const required = (name: string): string => {
     const value = process.env[name];
@@ -49,9 +50,11 @@ try {
     const settlement = httpClient.getPaymentSettleResponse((n) => res.headers.get(n));
     if (settlement?.success && settlement.transaction) {
         const detail = await fetch(`${gateway}/registry/${slug}`);
-        const { listing } = (await detail.json()) as { listing: { priceTinybar: number } };
+        const { listing } = (await detail.json()) as {
+            listing: { priceTinybar: number; priceAsset?: string };
+        };
 
-        console.log(`\npaid   ${formatHbar(listing.priceTinybar)}`);
+        console.log(`\npaid   ${formatAmount(listing.priceTinybar, listing.priceAsset)}`);
         console.log(`payer  ${settlement.payer}`);
         console.log(`proof  ${hashscanTx(settlement.transaction)}`);
     }

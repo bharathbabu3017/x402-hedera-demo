@@ -78,6 +78,27 @@ describe("earnings", () => {
     });
 });
 
+describe("token pricing", () => {
+    it("round-trips the price asset and keeps earnings per asset", () => {
+        add({ priceAsset: "0.0.429274", priceTinybar: 20_000 });
+        store.recordCall({ slug: "sentiment", tinybar: 20_000, asset: "0.0.429274", txId: "t1", payer: "0.0.1" });
+        store.recordCall({ slug: "sentiment", tinybar: 2_000_000, txId: "t2", payer: "0.0.1" });
+
+        const listing = store.get("sentiment")!;
+        expect(listing.priceAsset).toBe("0.0.429274");
+        expect(listing.earned).toEqual({ "0.0.0": 2_000_000, "0.0.429274": 20_000 });
+        // The legacy field stays HBAR-only, so it never mixes units.
+        expect(listing.earnedTinybar).toBe(2_000_000);
+        expect(store.list()[0]?.earned).toEqual(listing.earned);
+    });
+
+    it("can switch a listing's asset", () => {
+        add();
+        store.update("sentiment", { priceAsset: "0.0.429274", priceTinybar: 10_000 });
+        expect(store.get("sentiment")).toMatchObject({ priceAsset: "0.0.429274", priceTinybar: 10_000 });
+    });
+});
+
 describe("attempts", () => {
     it("counts delivered and failed attempts per agent", () => {
         store.recordAttempt({ slug: "sentiment", ok: true, upstreamStatus: 200, latencyMs: 10 });
@@ -105,6 +126,28 @@ describe("migrations", () => {
 
         const migrated = new MarketplaceStore(path);
         expect(migrated.recentCalls()[0]?.asset).toBe("0.0.0");
+        migrated.close();
+    });
+
+    it("adds the price asset column to listings from an earlier version", async () => {
+        const { mkdtempSync } = await import("node:fs");
+        const { tmpdir } = await import("node:os");
+        const { join } = await import("node:path");
+        const { createRequire } = await import("node:module");
+        const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
+
+        const path = join(mkdtempSync(join(tmpdir(), "mkt-")), "old.db");
+        const old = new DatabaseSync(path);
+        old.exec(`CREATE TABLE listings (slug TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL,
+            tags TEXT NOT NULL DEFAULT '[]', upstream_url TEXT NOT NULL, price_tinybar INTEGER NOT NULL,
+            pay_to_account TEXT NOT NULL, input_schema TEXT NOT NULL DEFAULT '{}',
+            output_example TEXT NOT NULL DEFAULT 'null', owner_token TEXT NOT NULL, created_at TEXT NOT NULL);
+          INSERT INTO listings (slug, name, description, upstream_url, price_tinybar, pay_to_account, owner_token, created_at)
+          VALUES ('old', 'Old', 'An agent listed before token pricing existed.', 'http://x', 5, '0.0.1', 't', '2026-01-01');`);
+        old.close();
+
+        const migrated = new MarketplaceStore(path);
+        expect(migrated.get("old")?.priceAsset).toBe("0.0.0");
         migrated.close();
     });
 });

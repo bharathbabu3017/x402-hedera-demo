@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { ASSETS, formatAmount, HBAR_ASSET, isKnownAsset } from "./assets.js";
 
-/** Native HBAR, in Hedera's account-id form. Not an HTS token. */
-export const HBAR_ASSET = "0.0.0";
+export { HBAR_ASSET } from "./assets.js";
 
 export interface InputField {
     type: "string" | "number";
@@ -20,7 +20,14 @@ export interface Listing {
     description: string;
     tags: string[];
     upstreamUrl: string;
+    /**
+     * Price per call in the smallest unit of `priceAsset` — tinybars for HBAR,
+     * micro-USDC for USDC. The name predates token pricing and is kept so
+     * existing clients of the API keep working.
+     */
     priceTinybar: number;
+    /** `0.0.0` for HBAR, or an accepted HTS token id. */
+    priceAsset: string;
     payToAccount: string;
     inputSchema: Record<string, InputField>;
     outputExample: unknown;
@@ -28,7 +35,13 @@ export interface Listing {
 }
 
 /** What a listing looks like to a buyer — no owner secret. */
-export type PublicListing = Listing & { calls: number; earnedTinybar: number };
+export type PublicListing = Listing & {
+    calls: number;
+    /** HBAR earnings only, in tinybars. See `earned` for every asset. */
+    earnedTinybar: number;
+    /** Earnings keyed by asset id, in each asset's smallest unit. */
+    earned: Record<string, number>;
+};
 
 export interface ListingDraft {
     slug?: string;
@@ -37,6 +50,8 @@ export interface ListingDraft {
     tags?: string[];
     upstreamUrl: string;
     priceTinybar: number;
+    /** Defaults to HBAR. */
+    priceAsset?: string;
     payToAccount: string;
     inputSchema?: Record<string, InputField>;
     outputExample?: unknown;
@@ -50,8 +65,6 @@ export interface FieldError {
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
 const ACCOUNT_RE = /^\d+\.\d+\.\d+$/;
 
-/** 100 ℏ. A listing priced above this is almost certainly a typo. */
-const MAX_PRICE_TINYBAR = 10_000_000_000;
 
 export const slugify = (name: string): string =>
     name
@@ -106,14 +119,27 @@ export const validateDraft = (draft: ListingDraft): FieldError[] => {
         errors.push({ field: "upstreamUrl", message: "Upstream must be a valid URL" });
     }
 
+    const asset = draft.priceAsset ?? HBAR_ASSET;
+    const assetInfo = ASSETS[asset];
+    if (!isKnownAsset(asset)) {
+        errors.push({
+            field: "priceAsset",
+            message: `Price asset must be one of: ${Object.keys(ASSETS).join(", ")} (HBAR or testnet USDC)`,
+        });
+    }
+
     if (!Number.isInteger(draft.priceTinybar)) {
-        errors.push({ field: "priceTinybar", message: "Price must be a whole number of tinybar" });
-    } else if (draft.priceTinybar <= 0) {
-        errors.push({ field: "priceTinybar", message: "Price must be greater than zero" });
-    } else if (draft.priceTinybar > MAX_PRICE_TINYBAR) {
         errors.push({
             field: "priceTinybar",
-            message: `Price must be at most ${MAX_PRICE_TINYBAR} tinybar (100 ℏ)`,
+            message: "Price must be a whole number of the asset's smallest unit (tinybars for HBAR)",
+        });
+    } else if (draft.priceTinybar <= 0) {
+        errors.push({ field: "priceTinybar", message: "Price must be greater than zero" });
+    } else if (assetInfo && draft.priceTinybar > assetInfo.maxPrice) {
+        // A listing priced above this is almost certainly a typo.
+        errors.push({
+            field: "priceTinybar",
+            message: `Price must be at most ${assetInfo.maxPrice} (${formatAmount(assetInfo.maxPrice, asset)})`,
         });
     }
 
@@ -140,6 +166,7 @@ export const draftToListing = (draft: ListingDraft): Listing => ({
     tags: (draft.tags ?? []).map((t) => t.toLowerCase().trim()).filter(Boolean),
     upstreamUrl: draft.upstreamUrl,
     priceTinybar: draft.priceTinybar,
+    priceAsset: draft.priceAsset ?? HBAR_ASSET,
     payToAccount: draft.payToAccount,
     inputSchema: draft.inputSchema ?? {},
     outputExample: draft.outputExample ?? null,
@@ -173,7 +200,7 @@ export const validateInput = (
 /** The x402 `price` shape. Must be `{amount, asset}` — a bare number silently fails verification. */
 export const priceFor = (listing: Listing): { amount: string; asset: string } => ({
     amount: String(listing.priceTinybar),
-    asset: HBAR_ASSET,
+    asset: listing.priceAsset ?? HBAR_ASSET,
 });
 
 /** `/a/sentiment` -> `sentiment` */

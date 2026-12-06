@@ -10,7 +10,7 @@
 // Shares its engine with the chat service in `buyer/` — see src/core/buyer.ts.
 import "dotenv/config";
 import { PlanSchema, runTask, type BuyerConfig, type Listing } from "../src/core/buyer.js";
-import { formatHbar } from "../src/core/hashscan.js";
+import { formatAmount, formatTotals, HBAR_ASSET, USDC_TESTNET } from "../src/core/assets.js";
 
 const required = (name: string): string => {
     const value = process.env[name];
@@ -30,6 +30,7 @@ const config: BuyerConfig = {
     privateKey: required("HEDERA_CLIENT_KEY"),
     network: process.env["HEDERA_NETWORK"] ?? "hedera:testnet",
     maxSpendTinybar: Number(process.env["MAX_SPEND_TINYBAR"] ?? "50000000"),
+    maxSpendUsdc: Number(process.env["MAX_SPEND_USDC"] ?? "1000000"),
 };
 
 // Escape hatch: supply the plan directly and skip the model. Useful for
@@ -43,7 +44,9 @@ let listings: Listing[] = [];
 let exitCode = 0;
 
 console.log(`\ntask     ${task}`);
-console.log(`budget   ${formatHbar(config.maxSpendTinybar)}`);
+console.log(
+    `budget   ${formatAmount(config.maxSpendTinybar, HBAR_ASSET)} · ${formatAmount(config.maxSpendUsdc ?? 0, USDC_TESTNET)}`,
+);
 
 for await (const event of runTask(task, config, plan)) {
     switch (event.type) {
@@ -66,13 +69,13 @@ for await (const event of runTask(task, config, plan)) {
                 const chained =
                     step.usesOutputOf !== null ? `  ← output of step ${step.usesOutputOf + 1}` : "";
                 console.log(
-                    `  ${i + 1}. ${listing?.name ?? step.slug} (${step.slug})  ${formatHbar(listing?.priceTinybar ?? 0)}${chained}`,
+                    `  ${i + 1}. ${listing?.name ?? step.slug} (${step.slug})  ${formatAmount(listing?.priceTinybar ?? 0, listing?.priceAsset ?? HBAR_ASSET)}${chained}`,
                 );
                 console.log(`     ${step.reason}`);
             });
             console.log(bar);
             console.log(
-                `projected ${formatHbar(event.projectedTinybar)} across ${event.plan.steps.length} agent(s)  ·  budget ${formatHbar(event.budgetTinybar)}`,
+                `projected ${formatTotals(event.projected)} across ${event.plan.steps.length} agent(s)  ·  budget ${formatTotals(event.budget)}`,
             );
             break;
         }
@@ -80,7 +83,7 @@ for await (const event of runTask(task, config, plan)) {
         case "refused":
             console.log(bar);
             console.error(
-                `\nREFUSED: this plan would cost ${formatHbar(event.projectedTinybar)}, over the ${formatHbar(event.budgetTinybar)} budget.`,
+                `\nREFUSED: this plan would cost ${formatTotals(event.projected)}, over the ${formatTotals(event.budget)} budget.`,
             );
             console.error("Nothing was paid. Raise MAX_SPEND_TINYBAR or give a narrower task.");
             console.error("\nSkipped:");
@@ -94,7 +97,7 @@ for await (const event of runTask(task, config, plan)) {
             break;
 
         case "step-paid":
-            console.log(`paid ${formatHbar(event.priceTinybar)} → ${event.payTo}`);
+            console.log(`paid ${formatAmount(event.priceTinybar, event.priceAsset)} → ${event.payTo}`);
             console.log(`      ${event.txUrl}`);
             break;
 
@@ -117,7 +120,7 @@ for await (const event of runTask(task, config, plan)) {
             }
             console.log(`\n${bar}`);
             console.log(
-                `spent ${formatHbar(event.spentTinybar)}  ·  budget remaining ${formatHbar(config.maxSpendTinybar - event.spentTinybar)}`,
+                `spent ${formatTotals(event.spent)}  ·  HBAR budget remaining ${formatAmount(config.maxSpendTinybar - event.spentTinybar, HBAR_ASSET)}`,
             );
             break;
 

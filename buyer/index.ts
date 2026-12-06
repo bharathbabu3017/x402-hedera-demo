@@ -3,7 +3,8 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { serve } from "@hono/node-server";
 import { streamSSE } from "hono/streaming";
-import { getBalanceTinybar, runTask, PlanSchema, type BuyerConfig } from "../src/core/buyer.js";
+import { getBalanceTinybar, getTokenBalance, runTask, PlanSchema, type BuyerConfig } from "../src/core/buyer.js";
+import { USDC_TESTNET } from "../src/core/assets.js";
 import { hashscanAccount } from "../src/core/hashscan.js";
 
 /**
@@ -26,6 +27,8 @@ const config: BuyerConfig = {
     privateKey: required("HEDERA_CLIENT_KEY"),
     network: process.env["HEDERA_NETWORK"] ?? "hedera:testnet",
     maxSpendTinybar: Number(process.env["MAX_SPEND_TINYBAR"] ?? "50000000"),
+    // 1 USDC per task by default, in micro-USDC.
+    maxSpendUsdc: Number(process.env["MAX_SPEND_USDC"] ?? "1000000"),
 };
 
 const mirrorNodeUrl = process.env["MIRROR_NODE_URL"] ?? "https://testnet.mirrornode.hedera.com";
@@ -34,12 +37,18 @@ const app = new Hono();
 app.use("*", cors());
 
 app.get("/wallet", async (c) => {
-    const balanceTinybar = await getBalanceTinybar(mirrorNodeUrl, config.accountId);
+    const [balanceTinybar, balanceUsdc] = await Promise.all([
+        getBalanceTinybar(mirrorNodeUrl, config.accountId),
+        getTokenBalance(mirrorNodeUrl, config.accountId, USDC_TESTNET),
+    ]);
     return c.json({
         accountId: config.accountId,
         accountUrl: hashscanAccount(config.accountId),
         balanceTinybar,
         budgetTinybar: config.maxSpendTinybar,
+        // null when the wallet isn't associated with USDC yet.
+        balanceUsdc,
+        budgetUsdc: config.maxSpendUsdc,
         network: config.network,
         gatewayUrl: config.gatewayUrl,
     });
@@ -134,6 +143,8 @@ const port = Number(process.env["BUYER_PORT"] ?? "4040");
 serve({ fetch: app.fetch, port }, (info) => {
     console.log(`buying agent listening on :${info.port}`);
     console.log(`  wallet   ${config.accountId} (key from .env — demo only)`);
-    console.log(`  budget   ${config.maxSpendTinybar / 1e8} ℏ per task`);
+    console.log(
+        `  budget   ${config.maxSpendTinybar / 1e8} ℏ and ${(config.maxSpendUsdc ?? 0) / 1e6} USDC per task`,
+    );
     console.log(`  market   ${config.gatewayUrl}`);
 });

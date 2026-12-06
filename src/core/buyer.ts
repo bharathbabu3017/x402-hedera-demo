@@ -14,14 +14,15 @@ import {
     buildInput,
     challengeProblem,
     describeTrackRecord,
+    overBudget,
     PlanError,
-    projectedCost,
+    projectedTotals,
     unknownSlugs,
     type ExpectedTerms,
     type PricedListing,
     type TrackRecord,
 } from "./plan.js";
-import { HBAR_ASSET } from "./listing.js";
+import { addTo, formatAmount, HBAR_ASSET, USDC_TESTNET, type AssetTotals } from "./assets.js";
 
 export const PLANNER_MODEL = "claude-opus-5-5";
 
@@ -71,7 +72,15 @@ export interface BuyerConfig {
     privateKey: string;
     network: string;
     maxSpendTinybar: number;
+    /** USDC ceiling per run, in micro-USDC. 0 means USDC-priced agents are never hired. */
+    maxSpendUsdc?: number;
 }
+
+/** Per-asset spending ceilings for one run. */
+export const budgetsFor = (config: BuyerConfig): AssetTotals => ({
+    [HBAR_ASSET]: config.maxSpendTinybar,
+    [USDC_TESTNET]: config.maxSpendUsdc ?? 0,
+});
 
 /** The protocol exchange behind one hire, surfaced so the UI can show it. */
 export interface Exchange {
@@ -82,15 +91,40 @@ export interface Exchange {
 export type BuyerEvent =
     | { type: "listings"; listings: Listing[] }
     | { type: "thinking" }
-    | { type: "plan"; plan: Plan; projectedTinybar: number; budgetTinybar: number }
-    | { type: "refused"; projectedTinybar: number; budgetTinybar: number; skipped: string[] }
-    | { type: "step-start"; index: number; slug: string; name: string; priceTinybar: number }
+    | {
+          type: "plan";
+          plan: Plan;
+          /** HBAR only — kept for older clients. `projected`/`budget` cover every asset. */
+          projectedTinybar: number;
+          budgetTinybar: number;
+          projected: AssetTotals;
+          budget: AssetTotals;
+      }
+    | {
+          type: "refused";
+          projectedTinybar: number;
+          budgetTinybar: number;
+          projected: AssetTotals;
+          budget: AssetTotals;
+          /** Which assets the plan would overspend. */
+          overAssets: string[];
+          skipped: string[];
+      }
+    | {
+          type: "step-start";
+          index: number;
+          slug: string;
+          name: string;
+          priceTinybar: number;
+          priceAsset: string;
+      }
     | { type: "step-402"; index: number; slug: string; challenge: unknown }
     | {
           type: "step-paid";
           index: number;
           slug: string;
           priceTinybar: number;
+          priceAsset: string;
           payTo: string;
           txId: string;
           txUrl: string;
@@ -98,7 +132,7 @@ export type BuyerEvent =
       }
     | { type: "step-result"; index: number; slug: string; result: unknown }
     | { type: "step-failed"; index: number; slug: string; message: string; charged: false }
-    | { type: "done"; spentTinybar: number; result: unknown }
+    | { type: "done"; spentTinybar: number; spent: AssetTotals; result: unknown }
     | { type: "error"; message: string };
 
 export class MissingPlannerCredentials extends Error {
@@ -114,6 +148,25 @@ export const fetchListings = async (gatewayUrl: string): Promise<Listing[]> => {
     const res = await fetch(`${gatewayUrl}/registry`);
     if (!res.ok) throw new Error(`Marketplace returned HTTP ${res.status}`);
     return ((await res.json()) as { listings: Listing[] }).listings;
+};
+
+/** Balance of one HTS token, in its smallest unit; null if not associated or unreachable. */
+export const getTokenBalance = async (
+    mirrorNodeUrl: string,
+    accountId: string,
+    tokenId: string,
+): Promise<number | null> => {
+    try {
+        const res = await fetch(
+            `${mirrorNodeUrl.replace(/\/$/, "")}/api/v1/accounts/${accountId}/tokens?token.id=${tokenId}`,
+            { signal: AbortSignal.timeout(8_000) },
+        );
+        if (!res.ok) return null;
+        const body = (await res.json()) as { tokens: Array<{ balance: number }> };
+        return body.tokens[0]?.balance ?? null;
+    } catch {
+        return null;
+    }
 };
 
 export const getBalanceTinybar = async (
@@ -140,7 +193,7 @@ const describeCatalogue = (listings: Listing[]): string =>
             return [
                 `- slug: ${l.slug}`,
                 `  name: ${l.name}`,
-                `  price: ${l.priceTinybar} tinybar`,
+                `  price: ${formatAmount(l.priceTinybar, l.priceAsset ?? HBAR_ASSET)} per call`,
                 `  does: ${l.description}`,
                 `  inputs: ${fields || "none"}`,
                 `  reliability: ${describeTrackRecord(l.reputation)}`,
@@ -234,15 +287,24 @@ export async function* runTask(
         return;
     }
 
-    const projectedTinybar = projectedCost(plan.steps, bySlug);
-    yield { type: "plan", plan, projectedTinybar, budgetTinybar: config.maxSpendTinybar };
+    const projected = projectedTotals(plan.steps, bySlug);
+    const budget = budgetsFor(config);
+    const totals = {
+        projectedTinybar: projected[HBAR_ASSET] ?? 0,
+        budgetTinybar: config.maxSpendTinybar,
+        projected,
+        budget,
+    };
+    yield { type: "plan", plan, ...totals };
 
-    // The budget guard runs before the first payment, not between them.
-    if (projectedTinybar > config.maxSpendTinybar) {
+    // The budget guard runs before the first payment, not between them — per
+    // asset, so a USDC budget can't be spent by an HBAR-priced plan or vice versa.
+    const overAssets = overBudget(projected, budget);
+    if (overAssets.length > 0) {
         yield {
             type: "refused",
-            projectedTinybar,
-            budgetTinybar: config.maxSpendTinybar,
+            ...totals,
+            overAssets,
             skipped: plan.steps.map((s) => bySlug.get(s.slug)?.name ?? s.slug),
         };
         return;
@@ -289,16 +351,18 @@ export async function* runTask(
     const httpClient = new x402HTTPClient(x402);
 
     const outputs: unknown[] = [];
-    let spentTinybar = 0;
+    let spent: AssetTotals = {};
 
     for (const [index, step] of plan.steps.entries()) {
         const listing = bySlug.get(step.slug)!;
+        const priceAsset = listing.priceAsset ?? HBAR_ASSET;
         yield {
             type: "step-start",
             index,
             slug: step.slug,
             name: listing.name,
             priceTinybar: listing.priceTinybar,
+            priceAsset,
         };
 
         let input: Record<string, unknown>;
@@ -314,7 +378,7 @@ export async function* runTask(
         expected = {
             slug: listing.slug,
             priceAmount: listing.priceTinybar,
-            priceAsset: HBAR_ASSET,
+            priceAsset,
             payToAccount: listing.payToAccount,
         };
         let res: Response;
@@ -356,12 +420,13 @@ export async function* runTask(
         }
 
         if (settlement?.success && settlement.transaction) {
-            spentTinybar += listing.priceTinybar;
+            spent = addTo(spent, priceAsset, listing.priceTinybar);
             yield {
                 type: "step-paid",
                 index,
                 slug: step.slug,
                 priceTinybar: listing.priceTinybar,
+                priceAsset,
                 payTo: listing.payToAccount,
                 txId: settlement.transaction,
                 txUrl: hashscanTx(settlement.transaction),
@@ -372,5 +437,5 @@ export async function* runTask(
         yield { type: "step-result", index, slug: step.slug, result: body.result };
     }
 
-    yield { type: "done", spentTinybar, result: outputs.at(-1) ?? null };
+    yield { type: "done", spentTinybar: spent[HBAR_ASSET] ?? 0, spent, result: outputs.at(-1) ?? null };
 }

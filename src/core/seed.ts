@@ -2,6 +2,7 @@ import type { ListingDraft } from "./listing.js";
 import { draftToListing, newOwnerToken } from "./listing.js";
 import type { MarketplaceStore } from "./store.js";
 import type { ServerConfig } from "./config.js";
+import { USDC_TESTNET } from "./assets.js";
 
 /**
  * `sentiment` is deliberately absent. It runs on the seller service but stays
@@ -51,8 +52,11 @@ export const seedDrafts = (config: ServerConfig): ListingDraft[] => {
                 "Fetches a web page and returns a short two-sentence digest of what it is about. Cheaper and faster than a full summary; use when a brief gist is enough.",
             tags: ["web", "summarization"],
             upstreamUrl: upstream("/url-digest"),
-            priceTinybar: 2_000_000, // 0.02 ℏ
-            payToAccount: B,
+            // Priced in USDC when a USDC-ready seller is configured, so the
+            // demo has one agent on each payment rail.
+            ...(config.usdcSellerAccount
+                ? { priceTinybar: 20_000, priceAsset: USDC_TESTNET, payToAccount: config.usdcSellerAccount } // 0.02 USDC
+                : { priceTinybar: 2_000_000, payToAccount: B }), // 0.02 ℏ
             inputSchema: {
                 url: { type: "string", required: true, description: "Public http(s) URL to digest" },
             },

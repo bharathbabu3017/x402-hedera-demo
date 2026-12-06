@@ -16,7 +16,8 @@ import {
     validateDraft,
     type ListingDraft,
 } from "../core/listing.js";
-import { accountExists } from "../core/mirror.js";
+import { accountExists, canReceiveToken } from "../core/mirror.js";
+import { ASSETS, HBAR_ASSET, isToken } from "../core/assets.js";
 import { buildFacilitator } from "../core/facilitator.js";
 import { hashscanAccount, hashscanTopic, hashscanTx } from "../core/hashscan.js";
 import { hireHandler, preValidateHire, recordSettlement } from "./hire.js";
@@ -59,6 +60,8 @@ export interface AppDeps {
     config: ServerConfig;
     /** Injected so tests can run without touching the network. */
     verifyAccount?: (accountId: string) => Promise<boolean>;
+    /** Can this payee receive this HTS token? Injected for the same reason. */
+    verifyTokenReceiver?: (accountId: string, tokenId: string) => Promise<boolean>;
     /** Off in unit tests, which assert routing and validation, not settlement. */
     enablePayments?: boolean;
     /** Defaults to one reading `config.receiptTopicId`, or local stats without it. */
@@ -71,6 +74,7 @@ export const createApp = ({
     store,
     config,
     verifyAccount,
+    verifyTokenReceiver,
     enablePayments = true,
     reputation = new ReputationService({
         store,
@@ -87,6 +91,24 @@ export const createApp = ({
     };
     const checkAccount =
         verifyAccount ?? ((id: string) => accountExists(config.mirrorNodeUrl, id));
+    const checkTokenReceiver =
+        verifyTokenReceiver ??
+        ((id: string, token: string) => canReceiveToken(config.mirrorNodeUrl, id, token));
+
+    /** A token-priced listing whose payee can't hold the token would fail every settlement. */
+    const tokenReceiverError = async (payTo: string, asset: string) => {
+        if (!isToken(asset) || (await checkTokenReceiver(payTo, asset))) return undefined;
+        const symbol = ASSETS[asset]?.symbol ?? asset;
+        return {
+            error: "Invalid listing",
+            errors: [
+                {
+                    field: "payToAccount",
+                    message: `Account ${payTo} can't receive ${symbol} (${asset}) yet — associate the token first, e.g. \`npm run associate-usdc\``,
+                },
+            ],
+        };
+    };
 
     app.use("*", cors());
 
@@ -179,13 +201,16 @@ export const createApp = ({
             );
         }
 
+        const tokenError = await tokenReceiverError(draft.payToAccount, draft.priceAsset ?? HBAR_ASSET);
+        if (tokenError) return c.json(tokenError, 400);
+
         const listing = draftToListing({ ...draft, slug });
         const ownerToken = newOwnerToken();
         store.insert(listing, ownerToken);
 
         return c.json(
             {
-                listing: { ...listing, calls: 0, earnedTinybar: 0 },
+                listing: { ...listing, calls: 0, earnedTinybar: 0, earned: {} },
                 // Shown exactly once — it's the only way to edit the listing later.
                 ownerToken,
                 hireUrl: `${new URL(c.req.url).origin}/a/${listing.slug}`,
@@ -229,6 +254,15 @@ export const createApp = ({
                     400,
                 );
             }
+        }
+
+        // Re-check whenever the payee or the asset changes.
+        if (
+            (patch.payToAccount && patch.payToAccount !== existing.payToAccount) ||
+            (patch.priceAsset && patch.priceAsset !== existing.priceAsset)
+        ) {
+            const tokenError = await tokenReceiverError(merged.payToAccount, merged.priceAsset);
+            if (tokenError) return c.json(tokenError, 400);
         }
 
         store.update(slug, patch as never);

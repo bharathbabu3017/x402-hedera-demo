@@ -39,6 +39,7 @@ interface ListingRow {
     tags: string;
     upstream_url: string;
     price_tinybar: number;
+    price_asset: string;
     pay_to_account: string;
     input_schema: string;
     output_example: string;
@@ -48,19 +49,21 @@ interface ListingRow {
     earned_tinybar: number;
 }
 
-const toPublic = (row: ListingRow): PublicListing => ({
+const toPublic = (row: ListingRow, earned: Record<string, number> = {}): PublicListing => ({
     slug: row.slug,
     name: row.name,
     description: row.description,
     tags: JSON.parse(row.tags) as string[],
     upstreamUrl: row.upstream_url,
     priceTinybar: row.price_tinybar,
+    priceAsset: row.price_asset ?? "0.0.0",
     payToAccount: row.pay_to_account,
     inputSchema: JSON.parse(row.input_schema),
     outputExample: JSON.parse(row.output_example),
     createdAt: row.created_at,
     calls: row.calls ?? 0,
     earnedTinybar: row.earned_tinybar ?? 0,
+    earned,
 });
 
 // Earnings are derived from the `calls` ledger rather than denormalised onto
@@ -68,7 +71,7 @@ const toPublic = (row: ListingRow): PublicListing => ({
 const SELECT_LISTING = `
   SELECT l.*,
          COUNT(c.id)                AS calls,
-         COALESCE(SUM(c.tinybar),0) AS earned_tinybar
+         COALESCE(SUM(CASE WHEN c.asset = '0.0.0' THEN c.tinybar END),0) AS earned_tinybar
   FROM listings l
   LEFT JOIN calls c ON c.slug = l.slug
 `;
@@ -117,6 +120,7 @@ export class MarketplaceStore {
       CREATE INDEX IF NOT EXISTS idx_attempts_slug ON attempts(slug);
     `);
         this.addColumnIfMissing("calls", "asset", "TEXT NOT NULL DEFAULT '0.0.0'");
+        this.addColumnIfMissing("listings", "price_asset", "TEXT NOT NULL DEFAULT '0.0.0'");
     }
 
     /** Additive migrations for databases created by earlier versions. */
@@ -131,14 +135,28 @@ export class MarketplaceStore {
         const rows = this.db
             .prepare(`${SELECT_LISTING} GROUP BY l.slug ORDER BY l.created_at DESC`)
             .all() as unknown as ListingRow[];
-        return rows.map(toPublic);
+        const earned = this.earnedByAsset();
+        return rows.map((row) => toPublic(row, earned.get(row.slug)));
     }
 
     get(slug: string): PublicListing | undefined {
         const row = this.db
             .prepare(`${SELECT_LISTING} WHERE l.slug = ? GROUP BY l.slug`)
             .get(slug) as unknown as ListingRow | undefined;
-        return row ? toPublic(row) : undefined;
+        return row ? toPublic(row, this.earnedByAsset(slug).get(slug)) : undefined;
+    }
+
+    /** Earnings per listing, per asset — HBAR and token amounts never get summed together. */
+    private earnedByAsset(slug?: string): Map<string, Record<string, number>> {
+        const rows = this.db
+            .prepare(
+                `SELECT slug, asset, SUM(tinybar) AS total FROM calls
+         ${slug ? "WHERE slug = ?" : ""} GROUP BY slug, asset`,
+            )
+            .all(...(slug ? [slug] : [])) as Array<{ slug: string; asset: string; total: number }>;
+        const out = new Map<string, Record<string, number>>();
+        for (const r of rows) out.set(r.slug, { ...out.get(r.slug), [r.asset]: r.total });
+        return out;
     }
 
     /** Free-text over name/description/tags, plus an optional exact tag filter. */
@@ -156,9 +174,9 @@ export class MarketplaceStore {
         this.db
             .prepare(
                 `INSERT INTO listings
-           (slug, name, description, tags, upstream_url, price_tinybar,
+           (slug, name, description, tags, upstream_url, price_tinybar, price_asset,
             pay_to_account, input_schema, output_example, owner_token, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             )
             .run(
                 listing.slug,
@@ -167,6 +185,7 @@ export class MarketplaceStore {
                 JSON.stringify(listing.tags),
                 listing.upstreamUrl,
                 listing.priceTinybar,
+                listing.priceAsset ?? "0.0.0",
                 listing.payToAccount,
                 JSON.stringify(listing.inputSchema),
                 JSON.stringify(listing.outputExample ?? null),
@@ -188,6 +207,7 @@ export class MarketplaceStore {
             description: "description",
             upstreamUrl: "upstream_url",
             priceTinybar: "price_tinybar",
+            priceAsset: "price_asset",
             payToAccount: "pay_to_account",
         };
         const sets: string[] = [];

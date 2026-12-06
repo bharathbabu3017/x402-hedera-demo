@@ -301,6 +301,81 @@ describe("upstream failure policy", () => {
     });
 });
 
+describe("usdc listings", () => {
+    const usdcDraft = { ...draft, priceAsset: "0.0.429274", priceTinybar: 20_000 };
+    const post = (body: unknown) =>
+        app.request("/registry", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+        });
+
+    it("lists a USDC-priced agent when the payee can receive USDC", async () => {
+        const checked: string[] = [];
+        store = new MarketplaceStore(":memory:");
+        app = createApp({
+            store,
+            config,
+            verifyAccount: async () => true,
+            verifyTokenReceiver: async (id, token) => (checked.push(`${id}:${token}`), true),
+            enablePayments: false,
+        });
+        const res = await post(usdcDraft);
+        expect(res.status).toBe(201);
+        expect(checked).toEqual(["0.0.2222:0.0.429274"]);
+        expect(store.get("sentiment")?.priceAsset).toBe("0.0.429274");
+    });
+
+    it("rejects a USDC listing whose payee isn't associated, before it can fail a buyer", async () => {
+        store = new MarketplaceStore(":memory:");
+        app = createApp({
+            store,
+            config,
+            verifyAccount: async () => true,
+            verifyTokenReceiver: async () => false,
+            enablePayments: false,
+        });
+        const res = await post(usdcDraft);
+        expect(res.status).toBe(400);
+        expect((await json<Errors>(res)).errors[0]?.field).toBe("payToAccount");
+        expect(store.get("sentiment")).toBeUndefined();
+    });
+
+    it("re-checks association when an HBAR listing switches to USDC", async () => {
+        store = new MarketplaceStore(":memory:");
+        app = createApp({
+            store,
+            config,
+            verifyAccount: async () => true,
+            verifyTokenReceiver: async () => false,
+            enablePayments: false,
+        });
+        const token = newOwnerToken();
+        store.insert(draftToListing(draft), token);
+        const res = await app.request("/registry/sentiment", {
+            method: "PATCH",
+            headers: { "content-type": "application/json", "x-owner-token": token },
+            body: JSON.stringify({ priceAsset: "0.0.429274", priceTinybar: 20_000 }),
+        });
+        expect(res.status).toBe(400);
+        expect(store.get("sentiment")?.priceAsset).toBe("0.0.0");
+    });
+
+    it("demands payment in USDC for a USDC-priced agent", async () => {
+        makeApp(async () => true, true);
+        store.insert(draftToListing(usdcDraft), newOwnerToken());
+        const res = await app.request("/a/sentiment", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ text: "hi" }),
+        });
+        expect(res.status).toBe(402);
+        const { decodePaymentRequiredHeader } = await import("@x402/core/http");
+        const challenge = decodePaymentRequiredHeader(res.headers.get("payment-required")!);
+        expect(challenge.accepts[0]).toMatchObject({ asset: "0.0.429274", amount: "20000", payTo: "0.0.2222" });
+    });
+});
+
 describe("hcs receipts", () => {
     const run = async (opts: { ok: boolean; settled: boolean }) => {
         const { recordSettlement } = await import("../src/server/hire.js");

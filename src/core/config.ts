@@ -20,6 +20,11 @@ export interface ServerConfig {
      * gateway reads reputation but doesn't publish.
      */
     notary?: { accountId: string; privateKey: string };
+    /**
+     * A seller account that can receive testnet USDC. When set, one seeded
+     * agent is priced in USDC so the demo shows both payment rails.
+     */
+    usdcSellerAccount?: string;
 }
 
 const required = (name: string): string => {
@@ -51,6 +56,7 @@ export const loadConfig = (): ServerConfig => ({
     ),
     port: Number(optional("PORT", "4021")),
     receiptTopicId: optional("RECEIPT_TOPIC_ID", "") || undefined,
+    usdcSellerAccount: optional("USDC_SELLER_ACCOUNT", "") || undefined,
     notary:
         optional("NOTARY_ID", "") && optional("NOTARY_KEY", "")
             ? { accountId: optional("NOTARY_ID", ""), privateKey: optional("NOTARY_KEY", "") }

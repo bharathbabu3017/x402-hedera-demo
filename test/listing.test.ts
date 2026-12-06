@@ -91,6 +91,30 @@ describe("priceFor", () => {
     });
 });
 
+describe("token pricing", () => {
+    const usdc = { ...valid, priceAsset: "0.0.429274", priceTinybar: 20_000 };
+
+    it("defaults to HBAR", () => {
+        expect(draftToListing(valid).priceAsset).toBe("0.0.0");
+    });
+
+    it("accepts testnet USDC and prices the paywall in it", () => {
+        expect(validateDraft(usdc)).toEqual([]);
+        expect(priceFor(draftToListing(usdc))).toEqual({ amount: "20000", asset: "0.0.429274" });
+    });
+
+    it("rejects an asset the marketplace doesn't accept", () => {
+        expect(validateDraft({ ...valid, priceAsset: "0.0.123" }).map((e) => e.field)).toContain("priceAsset");
+    });
+
+    it("caps the price per asset", () => {
+        expect(validateDraft({ ...usdc, priceTinybar: 100_000_001 }).map((e) => e.field)).toContain("priceTinybar");
+        // 100 USDC in micro-units is fine, though the same number in tinybars is only 1 HBAR.
+        expect(validateDraft({ ...usdc, priceTinybar: 100_000_000 })).toEqual([]);
+        expect(validateDraft({ ...valid, priceTinybar: 10_000_000_001 }).map((e) => e.field)).toContain("priceTinybar");
+    });
+});
+
 describe("slugFromPath", () => {
     it("extracts the slug from a hire path", () => {
         expect(slugFromPath("/a/sentiment")).toBe("sentiment");

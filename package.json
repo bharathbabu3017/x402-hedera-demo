@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "agents": "NODE_NO_WARNINGS=1 tsx watch agents/index.ts",
+    "associate-usdc": "tsx scripts/associate-usdc.ts",
     "buyer": "NODE_NO_WARNINGS=1 tsx watch buyer/index.ts",
     "create-account": "tsx scripts/create-seller-account.ts",
     "create-topic": "tsx scripts/create-topic.ts",

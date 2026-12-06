@@ -3,6 +3,8 @@ import {
     buildInput,
     challengeProblem,
     describeTrackRecord,
+    overBudget,
+    projectedTotals,
     extractText,
     PlanError,
     projectedCost,
@@ -162,5 +164,28 @@ describe("describeTrackRecord", () => {
         expect(
             describeTrackRecord({ source: "local", attempts: 2, delivered: 1, successRate: 0.5, avgLatencyMs: null }),
         ).toBe("delivered 1/2 paid hires (50%)");
+    });
+});
+
+describe("per-asset budgeting", () => {
+    const bySlug = new Map<string, PricedListing>([
+        ["a", { slug: "a", priceTinybar: 5_000_000, inputSchema: {} }],
+        ["b", { slug: "b", priceTinybar: 20_000, priceAsset: "0.0.429274", inputSchema: {} }],
+    ]);
+    const step = (slug: string): PlanStep => ({ slug, reason: "", input: [], usesOutputOf: null, outputIntoField: null });
+
+    it("projects spend per asset, treating unpriced listings as HBAR", () => {
+        expect(projectedTotals([step("a"), step("b"), step("a")], bySlug)).toEqual({
+            "0.0.0": 10_000_000,
+            "0.0.429274": 20_000,
+        });
+    });
+
+    it("flags each asset that exceeds its own budget", () => {
+        const projected = { "0.0.0": 10_000_000, "0.0.429274": 20_000 };
+        expect(overBudget(projected, { "0.0.0": 50_000_000, "0.0.429274": 1_000_000 })).toEqual([]);
+        expect(overBudget(projected, { "0.0.0": 5_000_000, "0.0.429274": 1_000_000 })).toEqual(["0.0.0"]);
+        // No USDC budget means USDC-priced agents can't be hired.
+        expect(overBudget(projected, { "0.0.0": 50_000_000 })).toEqual(["0.0.429274"]);
     });
 });
