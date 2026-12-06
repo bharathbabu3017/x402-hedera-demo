@@ -37,6 +37,8 @@ export const hashscanTx = (txId: string): string =>
 export const hashscanAccount = (accountId: string): string =>
     `${EXPLORER}/account/${accountId}`;
 
+export const hashscanTopic = (topicId: string): string => `${EXPLORER}/topic/${topicId}`;
+
 /** The mirror node REST API wants the same dashed form. */
 export const mirrorNodeTxId = (txId: string): string => toTransactionPath(txId);
 

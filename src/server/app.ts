@@ -18,8 +18,11 @@ import {
 } from "../core/listing.js";
 import { accountExists } from "../core/mirror.js";
 import { buildFacilitator } from "../core/facilitator.js";
-import { hashscanAccount, hashscanTx } from "../core/hashscan.js";
+import { hashscanAccount, hashscanTopic, hashscanTx } from "../core/hashscan.js";
 import { hireHandler, preValidateHire, recordSettlement } from "./hire.js";
+import { ReputationService } from "../core/reputation.js";
+import type { PublishReceipt } from "../core/receipts.js";
+import type { PublicListing } from "../core/listing.js";
 
 /**
  * Loads the facilitator's supported payment kinds, retrying a few times before
@@ -58,6 +61,10 @@ export interface AppDeps {
     verifyAccount?: (accountId: string) => Promise<boolean>;
     /** Off in unit tests, which assert routing and validation, not settlement. */
     enablePayments?: boolean;
+    /** Defaults to one reading `config.receiptTopicId`, or local stats without it. */
+    reputation?: ReputationService;
+    /** Publishes a receipt per hire to HCS. Absent means no publishing. */
+    publishReceipt?: PublishReceipt;
 }
 
 export const createApp = ({
@@ -65,8 +72,19 @@ export const createApp = ({
     config,
     verifyAccount,
     enablePayments = true,
+    reputation = new ReputationService({
+        store,
+        mirrorNodeUrl: config.mirrorNodeUrl,
+        topicId: config.receiptTopicId,
+    }),
+    publishReceipt,
 }: AppDeps): Hono => {
     const app = new Hono();
+
+    const withReputation = async (listings: PublicListing[]) => {
+        const reps = await reputation.forSlugs(listings.map((l) => l.slug));
+        return listings.map((l) => ({ ...l, reputation: reps.get(l.slug) }));
+    };
     const checkAccount =
         verifyAccount ?? ((id: string) => accountExists(config.mirrorNodeUrl, id));
 
@@ -89,26 +107,36 @@ export const createApp = ({
         return c.json({ error: "Internal server error" }, 500);
     });
 
-    app.get("/health", (c) => c.json({ ok: true, network: config.hederaNetwork }));
+    app.get("/health", (c) =>
+        c.json({
+            ok: true,
+            network: config.hederaNetwork,
+            receiptTopicId: reputation.topicId ?? null,
+            receiptTopicUrl: reputation.topicId ? hashscanTopic(reputation.topicId) : null,
+            publishingReceipts: Boolean(publishReceipt),
+        }),
+    );
 
     // ── discovery (free) ─────────────────────────────────────────────────────
     // This is the surface a buying agent reads to decide who to hire, so it
     // stays unpaywalled: you shouldn't have to pay to find out what's for sale.
 
-    app.get("/registry", (c) => c.json({ listings: store.list() }));
+    app.get("/registry", async (c) => c.json({ listings: await withReputation(store.list()) }));
 
     // Registered before /registry/:slug so "search" isn't captured as a slug.
-    app.get("/registry/search", (c) => {
+    app.get("/registry/search", async (c) => {
         const q = c.req.query("q");
         const tag = c.req.query("tag");
-        return c.json({ listings: store.search(q, tag) });
+        return c.json({ listings: await withReputation(store.search(q, tag)) });
     });
 
-    app.get("/registry/:slug", (c) => {
-        const listing = store.get(c.req.param("slug"));
-        if (!listing) return c.json({ error: "Unknown agent" }, 404);
+    app.get("/registry/:slug", async (c) => {
+        const found = store.get(c.req.param("slug"));
+        if (!found) return c.json({ error: "Unknown agent" }, 404);
+        const listing = (await withReputation([found]))[0]!;
         return c.json({
             listing,
+            receiptTopicUrl: reputation.topicId ? hashscanTopic(reputation.topicId) : null,
             payToUrl: hashscanAccount(listing.payToAccount),
         });
     });
@@ -291,7 +319,7 @@ export const createApp = ({
             },
         };
 
-        app.use("/a/:slug", recordSettlement(store));
+        app.use("/a/:slug", recordSettlement(store, publishReceipt));
         app.use("/a/:slug", paymentMiddleware(routes, x402));
     }
 

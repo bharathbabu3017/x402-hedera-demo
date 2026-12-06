@@ -83,8 +83,8 @@ describe("attempts", () => {
         store.recordAttempt({ slug: "sentiment", ok: true, upstreamStatus: 200, latencyMs: 10 });
         store.recordAttempt({ slug: "sentiment", ok: false, upstreamStatus: null, latencyMs: 30_000 });
         store.recordAttempt({ slug: "other", ok: false, upstreamStatus: 500, latencyMs: 5 });
-        expect(store.attemptStats("sentiment")).toEqual({ attempts: 2, delivered: 1 });
-        expect(store.attemptStats("nobody")).toEqual({ attempts: 0, delivered: 0 });
+        expect(store.attemptStats("sentiment")).toEqual({ attempts: 2, delivered: 1, avgLatencyMs: 15_005 });
+        expect(store.attemptStats("nobody")).toEqual({ attempts: 0, delivered: 0, avgLatencyMs: null });
     });
 });
 

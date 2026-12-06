@@ -2,6 +2,20 @@ import type { Context, MiddlewareHandler } from "hono";
 import { decodePaymentResponseHeader } from "@x402/core/http";
 import type { MarketplaceStore } from "../core/store.js";
 import { priceFor, slugFromPath, validateInput } from "../core/listing.js";
+import type { PublishReceipt } from "../core/receipts.js";
+
+/** What the handler observed about the seller, handed to the recorder for the receipt. */
+export interface HireOutcome {
+    ok: boolean;
+    upstreamStatus: number | null;
+    latencyMs: number;
+}
+
+declare module "hono" {
+    interface ContextVariableMap {
+        hireOutcome: HireOutcome;
+    }
+}
 
 /** How long a seller's endpoint has to answer before we call it a failure. */
 const UPSTREAM_TIMEOUT_MS = 30_000;
@@ -37,7 +51,7 @@ export const preValidateHire =
  * `await next()` returns once payment has settled and the header is set.
  */
 export const recordSettlement =
-    (store: MarketplaceStore): MiddlewareHandler =>
+    (store: MarketplaceStore, publishReceipt?: PublishReceipt): MiddlewareHandler =>
     async (c, next) => {
         const slug = c.req.param("slug") ?? slugFromPath(c.req.path);
         // Snapshot the price the paywall is about to demand. Reading the listing
@@ -48,25 +62,52 @@ export const recordSettlement =
 
         await next();
 
+        // Only requests that reached the handler have an outcome — and the
+        // handler only runs behind a verified payment, so receipts can't be
+        // manufactured by firing free requests at an agent.
+        const outcome = c.get("hireOutcome");
+        if (!listing || !demanded || !outcome) return;
+
         const header = c.res.headers.get("payment-response");
-        if (!header || !demanded) return;
-
-        try {
-            const settlement = decodePaymentResponseHeader(header);
-            if (!settlement.success) return;
-
-            store.recordCall({
-                slug,
-                tinybar: Number(settlement.amount ?? demanded.amount),
-                asset: demanded.asset,
-                txId: settlement.transaction ?? "",
-                payer: settlement.payer ?? "",
-            });
-        } catch (err) {
-            // A ledger write must never break a paid response the buyer has
-            // already earned.
-            console.error("failed to record settlement", err);
+        let settled: { amount: string; txId: string } | undefined;
+        if (header) {
+            try {
+                const settlement = decodePaymentResponseHeader(header);
+                if (settlement.success) {
+                    settled = {
+                        amount: settlement.amount ?? demanded.amount,
+                        txId: settlement.transaction ?? "",
+                    };
+                    store.recordCall({
+                        slug,
+                        tinybar: Number(settled.amount),
+                        asset: demanded.asset,
+                        txId: settled.txId,
+                        payer: settlement.payer ?? "",
+                    });
+                }
+            } catch (err) {
+                // A ledger write must never break a paid response the buyer has
+                // already earned.
+                console.error("failed to record settlement", err);
+            }
         }
+
+        // A delivered hire whose payment didn't settle isn't a fact about the
+        // seller's agent, so it gets no receipt.
+        if (outcome.ok && !settled) return;
+
+        publishReceipt?.({
+            v: 1,
+            slug,
+            ok: outcome.ok,
+            upstreamStatus: outcome.upstreamStatus,
+            latencyMs: outcome.latencyMs,
+            amount: settled?.amount ?? "0",
+            asset: demanded.asset,
+            payTo: listing.payToAccount,
+            ...(settled?.txId ? { txId: settled.txId } : {}),
+        });
     };
 
 /**
@@ -84,8 +125,11 @@ export const hireHandler =
         const body = (await c.req.raw.clone().json()) as Record<string, unknown>;
 
         const started = Date.now();
-        const attempt = (ok: boolean, upstreamStatus: number | null) =>
-            store.recordAttempt({ slug, ok, upstreamStatus, latencyMs: Date.now() - started });
+        const attempt = (ok: boolean, upstreamStatus: number | null) => {
+            const outcome = { ok, upstreamStatus, latencyMs: Date.now() - started };
+            store.recordAttempt({ slug, ...outcome });
+            c.set("hireOutcome", outcome);
+        };
 
         let upstream: Response;
         try {

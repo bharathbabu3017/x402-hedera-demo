@@ -253,13 +253,18 @@ export class MarketplaceStore {
     }
 
     /** Local delivery stats — the fallback when no HCS receipt topic is configured. */
-    attemptStats(slug: string): { attempts: number; delivered: number } {
+    attemptStats(slug: string): { attempts: number; delivered: number; avgLatencyMs: number | null } {
         const row = this.db
             .prepare(
-                `SELECT COUNT(*) AS attempts, COALESCE(SUM(ok), 0) AS delivered FROM attempts WHERE slug = ?`,
+                `SELECT COUNT(*) AS attempts, COALESCE(SUM(ok), 0) AS delivered, AVG(latency_ms) AS avg
+         FROM attempts WHERE slug = ?`,
             )
-            .get(slug) as { attempts: number; delivered: number };
-        return { attempts: row.attempts, delivered: row.delivered };
+            .get(slug) as { attempts: number; delivered: number; avg: number | null };
+        return {
+            attempts: row.attempts,
+            delivered: row.delivered,
+            avgLatencyMs: row.avg === null ? null : Math.round(row.avg),
+        };
     }
 
     recentCalls(limit = 50): PaidCall[] {

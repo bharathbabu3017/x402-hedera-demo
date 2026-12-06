@@ -297,7 +297,73 @@ describe("upstream failure policy", () => {
         await hire();
         await hire();
 
-        expect(store.attemptStats("sentiment")).toEqual({ attempts: 3, delivered: 1 });
+        expect(store.attemptStats("sentiment")).toMatchObject({ attempts: 3, delivered: 1 });
+    });
+});
+
+describe("hcs receipts", () => {
+    const run = async (opts: { ok: boolean; settled: boolean }) => {
+        const { recordSettlement } = await import("../src/server/hire.js");
+        const { Hono } = await import("hono");
+        const { encodePaymentResponseHeader } = await import("@x402/core/http");
+
+        store.insert(draftToListing(draft), newOwnerToken());
+        const publish = vi.fn();
+        const recorderApp = new Hono();
+        recorderApp.use("/a/:slug", recordSettlement(store, publish));
+        recorderApp.post("/a/:slug", (c) => {
+            c.set("hireOutcome", { ok: opts.ok, upstreamStatus: opts.ok ? 200 : 500, latencyMs: 40 });
+            if (opts.settled) {
+                c.header(
+                    "payment-response",
+                    encodePaymentResponseHeader({
+                        success: true,
+                        transaction: "0.0.1@1.2",
+                        network: "hedera:testnet",
+                        payer: "0.0.9",
+                    }),
+                );
+            }
+            return c.json({}, opts.ok ? 200 : 502);
+        });
+        await recorderApp.request("/a/sentiment", { method: "POST" });
+        return publish;
+    };
+
+    it("publishes a paid receipt carrying the settlement transaction", async () => {
+        const publish = await run({ ok: true, settled: true });
+        expect(publish).toHaveBeenCalledWith(
+            expect.objectContaining({ slug: "sentiment", ok: true, amount: "2000000", txId: "0.0.1@1.2" }),
+        );
+    });
+
+    it("publishes a failure receipt for a seller that didn't deliver, charging nothing", async () => {
+        const publish = await run({ ok: false, settled: false });
+        const [receipt] = publish.mock.calls[0]!;
+        expect(receipt).toMatchObject({ ok: false, upstreamStatus: 500, amount: "0" });
+        expect(receipt.txId).toBeUndefined();
+    });
+
+    it("publishes nothing when delivery succeeded but payment didn't settle", async () => {
+        const publish = await run({ ok: true, settled: false });
+        expect(publish).not.toHaveBeenCalled();
+    });
+});
+
+describe("registry reputation", () => {
+    it("attaches each agent's track record to the listing", async () => {
+        store.insert(draftToListing(draft), newOwnerToken());
+        store.recordAttempt({ slug: "sentiment", ok: true, upstreamStatus: 200, latencyMs: 10 });
+
+        const body = await json<{ listings: Array<{ reputation: { successRate: number } }> }>(
+            await app.request("/registry"),
+        );
+        expect(body.listings[0]?.reputation.successRate).toBe(1);
+
+        const one = await json<{ listing: { reputation: { attempts: number } } }>(
+            await app.request("/registry/sentiment"),
+        );
+        expect(one.listing.reputation.attempts).toBe(1);
     });
 });
 
@@ -313,6 +379,7 @@ describe("settlement recorder", () => {
         recorderApp.post("/a/:slug", (c) => {
             // The seller edits the price mid-request; the buyer already paid the old one.
             store.update("sentiment", { priceTinybar: 9_000_000 });
+            c.set("hireOutcome", { ok: true, upstreamStatus: 200, latencyMs: 12 });
             c.header(
                 "payment-response",
                 encodePaymentResponseHeader({

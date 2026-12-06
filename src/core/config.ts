@@ -9,6 +9,17 @@ export interface ServerConfig {
     databasePath: string;
     sellerBaseUrl: string;
     port: number;
+    /**
+     * HCS topic that holds one receipt per hire. Reading it needs nothing but
+     * the mirror node, so reputation works with just this set.
+     */
+    receiptTopicId?: string;
+    /**
+     * The topic's submit key holder. It can post receipts and pay its own
+     * (fractions of a cent) message fees — nothing else. Unset means the
+     * gateway reads reputation but doesn't publish.
+     */
+    notary?: { accountId: string; privateKey: string };
 }
 
 const required = (name: string): string => {
@@ -39,4 +50,9 @@ export const loadConfig = (): ServerConfig => ({
         `http://localhost:${optional("SELLER_PORT", "4030")}`,
     ),
     port: Number(optional("PORT", "4021")),
+    receiptTopicId: optional("RECEIPT_TOPIC_ID", "") || undefined,
+    notary:
+        optional("NOTARY_ID", "") && optional("NOTARY_KEY", "")
+            ? { accountId: optional("NOTARY_ID", ""), privateKey: optional("NOTARY_KEY", "") }
+            : undefined,
 });

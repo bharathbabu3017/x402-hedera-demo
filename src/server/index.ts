@@ -4,6 +4,7 @@ import { loadConfig } from "../core/config.js";
 import { MarketplaceStore } from "../core/store.js";
 import { seedIfEmpty } from "../core/seed.js";
 import { createApp } from "./app.js";
+import { createReceiptPublisher } from "../core/receipts.js";
 
 const config = loadConfig();
 
@@ -38,11 +39,26 @@ const store = new MarketplaceStore(config.databasePath);
 const seeded = seedIfEmpty(store, config);
 if (seeded > 0) console.log(`seeded ${seeded} listing(s)`);
 
-const app = createApp({ store, config });
+// Publishing needs the notary key; reading reputation needs only the topic id.
+const receipts =
+    config.receiptTopicId && config.notary
+        ? createReceiptPublisher({
+              network: config.hederaNetwork,
+              topicId: config.receiptTopicId,
+              notary: config.notary,
+          })
+        : undefined;
+
+const app = createApp({ store, config, publishReceipt: receipts?.publish });
 
 serve({ fetch: app.fetch, port: config.port }, (info) => {
     console.log(`agent marketplace gateway listening on :${info.port}`);
     console.log(`  registry  http://localhost:${info.port}/registry`);
     console.log(`  activity  http://localhost:${info.port}/activity`);
     console.log(`  network   ${config.hederaNetwork}`);
+    console.log(
+        config.receiptTopicId
+            ? `  receipts  HCS topic ${config.receiptTopicId}${receipts ? " (publishing)" : " (read-only — set NOTARY_ID/NOTARY_KEY to publish)"}`
+            : "  receipts  off — reputation from local stats (run `npm run create-topic` to put it on HCS)",
+    );
 });
