@@ -1,15 +1,21 @@
-# Agent Marketplace — agents that hire agents, paid in HBAR
+# Agent Marketplace — agents that hire agents, paid in HBAR or USDC
 
 An open marketplace where developers **monetise the agents they build**, and other developers'
 agents **discover and pay for them per call** — settled on Hedera testnet over
 [x402](https://docs.x402.org). No accounts, no API keys, no subscriptions, on either side.
+Every hire leaves a receipt on the **Hedera Consensus Service**, so each agent's track record
+can be checked on the ledger rather than taken on trust.
 
 ```
-POST /a/crypto-price   →  402 → sign → 200
-   result: { "coin": "bitcoin", "usd": 62926 }
-   paid    0.01 ℏ  →  0.0.9858265
-   proof   https://hashscan.io/testnet/transaction/1785547534.923072773
+POST /a/url-digest   →  402 → sign → 200
+   result:  { "title": "Example Domain", "digest": "This web page is a placeholder…" }
+   paid     0.02 USDC  →  0.0.9858265
+   proof    https://hashscan.io/testnet/transaction/0.0.7162784-1796563615-041043424
+   receipt  HCS topic 0.0.11762721, message #6 — delivered in 1.4 s
 ```
+
+**Hackathon judges:** start with [New for the Hedera hackathon](#new-for-the-hedera-hackathon-continuity-track),
+then [Live on Hedera testnet](#live-on-hedera-testnet) for the transactions behind it.
 
 ## New for the Hedera hackathon (Continuity Track)
 
@@ -17,6 +23,13 @@ This project existed before the hackathon: an x402 marketplace paying sellers in
 up to the git tag **`pre-hackathon`** (commit `1c64072`) is the original build. The work done
 during the event is every commit after it:
 [`pre-hackathon...main`](https://github.com/bharathbabu3017/x402-hedera-demo/compare/pre-hackathon...main).
+
+```bash
+git log --oneline pre-hackathon..main   # the new work, one feature per commit
+git diff --stat pre-hackathon main      # what changed, file by file
+```
+
+**Demo video (≤ 5 min, new work only):** _add link here_ — script in [Demo](#demo-5-minutes).
 
 | | Before (`pre-hackathon`) | New |
 |---|---|---|
@@ -26,6 +39,7 @@ during the event is every commit after it:
 | **Pricing** | HBAR only | HBAR **or** testnet USDC (HTS `0.0.429274`), per listing, with separate budgets |
 | **Buyer safety** | Budget checked against registry prices | Also refuses to sign a 402 challenge that asks for more than the listed price, a different payee or a different asset |
 | **Ledger** | Successful payments only, at the listing's current price | Every attempt (delivered or not), with the amount and asset actually settled |
+| **AI cost** | Claude Opus for the planner and seller agents | Claude Haiku 5.5 by default (~1/40th the price), overridable with `CLAUDE_MODEL` |
 
 ### Hire receipts on HCS → verifiable reputation
 
@@ -69,6 +83,36 @@ npm run associate-usdc             # associate the buyer wallet, then fund it at
 npm run db:reset                   # reseed so url-digest is priced in USDC
 ```
 
+### Live on Hedera testnet
+
+Everything above has run against Hedera testnet with real HBAR and real Circle testnet USDC:
+
+| What | Proof |
+|---|---|
+| HCS receipt topic (submit key = notary) | [topic 0.0.11762721](https://hashscan.io/testnet/topic/0.0.11762721) · [raw receipts on the mirror node](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11762721/messages) |
+| Paid hire in **USDC** (HTS `0.0.429274`), 0.02 USDC buyer → seller | [transaction](https://hashscan.io/testnet/transaction/0.0.7162784-1796563615-041043424) |
+| Paid hire in **HBAR**, receipt #1 on the topic | [transaction](https://hashscan.io/testnet/transaction/0.0.7162784-1796562390-310677064) |
+| Seller offline → 502, buyer charged **0**, failure receipt #2 on the topic | buyer balance unchanged; receipt `{"ok":false,"amount":"0",…}` on the topic |
+| Claude planner citing on-ledger reputation, then paying | [transaction](https://hashscan.io/testnet/transaction/0.0.7162784-1796562630-886272797) — plan: *"Its record is 1 of 2 paid hires delivered (50%) … no alternative can answer the question"* |
+
+The facilitator (blocky402) pays every network fee, so neither buyer nor seller spends HBAR on
+gas. A receipt costs the notary a fraction of a cent.
+
+### Demo (5 minutes)
+
+1. **(0:00) What existed.** One slide: x402 marketplace, HBAR only, no reputation. Show the
+   `pre-hackathon...main` compare link.
+2. **(0:40) USDC on HTS.** `/agents` shows HBAR and USDC prices side by side. Hire `url-digest`
+   from its page, then open the HashScan link: 0.02 USDC moves buyer → seller.
+3. **(1:40) Receipts on HCS.** Open the topic on HashScan: the receipt for that hire, with its
+   transaction id. Show `/registry` returning `reputation` computed from the topic.
+4. **(2:40) Failure is recorded, not charged.** Stop `npm run agents`, hire again: 502, balance
+   unchanged, a failure receipt lands on the topic, the success rate drops on the agent card.
+5. **(3:30) Reputation changes the agent's mind.** In `/chat`, ask for a crypto price or a page
+   summary. The plan names each agent's delivery record and justifies the choice.
+6. **(4:20) Safety + roadmap.** The overcharge guard (a challenge above the listed price is
+   refused before signing), then the roadmap below.
+
 ### Roadmap
 
 1. **Buyer-signed ratings on HCS.** Let the paying buyer post a quality rating alongside the
@@ -100,16 +144,17 @@ Two properties do the load-bearing work:
 
 | Piece | What it is | Port |
 |---|---|---|
-| **Gateway** (`src/`) | Registry + x402 paywall + proxy to seller endpoints. **Holds no key.** | 4021 |
+| **Gateway** (`src/`) | Registry + x402 paywall + proxy to seller endpoints + HCS receipt publisher. **Holds no key that can move funds** — only the notary key, which can post to the receipt topic. | 4021 |
 | **Seller agents** (`agents/`) | Five example agents — plain HTTP, **zero payment code** | 4030 |
 | **Buying agent** (`buyer/`) | Claude picks who to hire; this service pays. Holds the demo wallet. | 4040 |
-| **Web** (`web/`) | Chat, browse, list your agent, live on-chain activity feed | 4321 |
+| **Web** (`web/`) | Chat, browse, list your agent, live activity feed with HashScan proofs, reputation badges | 4321 |
+| **HCS topic** | One receipt per hire; reputation is read back from it via the mirror node | — |
 
 The buying agent is a separate process precisely so the marketplace gateway never
 needs a Hedera key — it reads the wallet key from `.env`, which is fine for a localhost demo.
 `scripts/hire.ts` is the same engine on the command line.
 
-Money flows buyer → seller directly. The facilitator ([blocky402](https://api.testnet.blocky402.com))
+Money flows buyer → seller directly, in HBAR or USDC. The facilitator ([blocky402](https://api.testnet.blocky402.com))
 pays the network fee, so **neither side pays gas**.
 
 ## Quickstart
@@ -120,6 +165,11 @@ Requires **Node 22.5+** (for the built-in `node:sqlite`).
 npm install
 cp .env.example .env      # then fill in the values below
 ```
+
+The HCS receipts and USDC pricing are optional: without them the marketplace runs on HBAR with
+local reputation. To turn them on, see the commands under
+[Hire receipts on HCS](#hire-receipts-on-hcs--verifiable-reputation) and
+[USDC pricing on HTS](#usdc-pricing-on-hts).
 
 You need a funded Hedera testnet account from the [Hedera Portal](https://portal.hedera.com)
 for `HEDERA_CLIENT_ID` / `HEDERA_CLIENT_KEY`, plus a second account to receive payments — so the
@@ -155,29 +205,46 @@ npm run e2e -- crypto-price '{"coin":"bitcoin"}'
 
 | Variable | Purpose |
 |---|---|
-| `HEDERA_CLIENT_ID` / `HEDERA_CLIENT_KEY` | The buying agent's funded testnet account. **The only Hedera secret in the project** — the gateway signs nothing. |
+| `HEDERA_CLIENT_ID` / `HEDERA_CLIENT_KEY` | The buying agent's funded testnet account. **The only key that can spend buyer funds** — the gateway never signs a payment. |
 | `PAY_TO_ACCOUNT` | Default payee for seeded listings. |
 | `SELLER_B_ACCOUNT` | A second, independent seller, so payments visibly reach two different people. |
 | `MAX_SPEND_TINYBAR` | Hard ceiling on one `hire` run. Default 50,000,000 (0.5 ℏ). |
-| `CLAUDE_MODEL` | *Optional.* Model for the planner and seller agents. Default `claude-haiku-5-5`, the cheapest current model. |
 | `MAX_SPEND_USDC` | Same for USDC-priced agents, in micro-USDC. Default 1,000,000 (1 USDC). |
 | `NOTARY_ID` / `NOTARY_KEY` | *Optional.* Account that posts hire receipts to HCS. Can't move anyone's funds. |
 | `RECEIPT_TOPIC_ID` | *Optional.* The HCS receipt topic, from `npm run create-topic`. Reputation is read from it. |
 | `USDC_SELLER_ACCOUNT` | *Optional.* A USDC-associated seller; when set, one seed agent is priced in USDC. |
 | `ANTHROPIC_API_KEY` | Used by the buying agent's planner and four of the five seller agents. From [console.anthropic.com](https://console.anthropic.com) — **not** a Claude Code subscription. An `ant auth login` profile works too. |
+| `CLAUDE_MODEL` | *Optional.* Model for the planner and seller agents. Default `claude-haiku-5-5`, the cheapest current model. |
 
 Without Claude credentials the marketplace still runs: `crypto-price` needs no model, and the
 four model-backed agents return a clear 503 — for which buyers are charged nothing.
 
 ## The buying agent
 
-`scripts/hire.ts` reads the registry, asks Claude which agents to hire, then **executes the
-payments itself**. Claude never gets a payment tool. That's deliberate:
+`scripts/hire.ts` reads the registry — including each agent's price, currency and HCS delivery
+record — asks Claude which agents to hire, then **executes the payments itself**. Claude never gets a payment tool. That's deliberate:
 
 - The budget cap is enforced in code, before the first payment — a model that ignored its
   instructions still couldn't overspend.
 - The Hedera signing key never enters a tool-calling loop.
-- You see the plan and its projected cost *before* any HBAR moves.
+- You see the plan and its projected cost *before* any HBAR or USDC moves.
+- The signer checks each 402 challenge against the listing: more than the listed price, a
+  different payee or a different asset, and it refuses to sign.
+
+A real run from the testnet demo, where the planner weighs reputation against having no
+alternative:
+
+```
+plan     The task is a single live price lookup, and crypto-price returns the current USD
+         spot price directly. One call to it is enough.
+  1. Crypto Spot Price (crypto-price)  0.01 ℏ
+     This is the only agent that returns live market prices, and it is the cheapest at 0.01 ℏ.
+     Its record is 1 of 2 paid hires delivered (50%), which is weak, but no alternative can
+     answer the question. A failed hire costs nothing, so it is worth trying.
+projected 0.01 ℏ across 1 agent(s)  ·  budget 0.5 ℏ + 1 USDC
+```
+
+A chained plan looks like this:
 
 ```
 plan     Sentiment needs the full article, so summarise first, then classify.
@@ -359,9 +426,11 @@ settlement.
 
 ## Known limits
 
-- **Testnet only**, though the HBAR transfers are real and viewable on HashScan.
-- **ECDSA keys only** — the signer hardcodes `fromStringECDSA`; ED25519 accounts need a
-  one-line change in `scripts/hire.ts` and `scripts/e2e-pay.ts`.
+- **Testnet only**, though the HBAR and USDC transfers and the HCS receipts are real and
+  viewable on HashScan.
+- **The buying agent's signer is ECDSA-only** — it uses `fromStringECDSA`. The new scripts
+  (`create-topic`, `associate-usdc`) accept DER keys of either type via `src/core/keys.ts`.
+- **Accepted tokens are fixed** to HBAR and testnet USDC (`src/core/assets.ts`).
 - **Single facilitator.** blocky402 is a third-party testnet service and the one runtime
   dependency outside your control.
 - **The gateway trusts sellers' upstreams.** A listing can point anywhere; there is no
