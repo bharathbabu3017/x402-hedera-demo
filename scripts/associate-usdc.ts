@@ -7,7 +7,6 @@
 import "dotenv/config";
 import { AccountId, Client, TokenAssociateTransaction, TokenId } from "@hiero-ledger/sdk";
 import { parsePrivateKey } from "../src/core/keys.js";
-import { canReceiveToken } from "../src/core/mirror.js";
 import { USDC_TESTNET } from "../src/core/assets.js";
 
 const [argId, argKey] = process.argv.slice(2);
@@ -22,8 +21,14 @@ const mirror = process.env["MIRROR_NODE_URL"] ?? "https://testnet.mirrornode.hed
 const accountId = AccountId.fromString(accountIdText);
 const key = parsePrivateKey(keyText);
 
-if (await canReceiveToken(mirror, accountIdText, USDC_TESTNET)) {
-    console.log(`${accountIdText} can already receive USDC (${USDC_TESTNET}) — nothing to do.`);
+// Checks for a real association, not just auto-association slots: Circle's
+// faucet only sends to accounts that are already associated with the token.
+const existing = await fetch(
+    `${mirror.replace(/\/$/, "")}/api/v1/accounts/${accountIdText}/tokens?token.id=${USDC_TESTNET}`,
+).then((r) => (r.ok ? (r.json() as Promise<{ tokens: unknown[] }>) : { tokens: [] }));
+
+if (existing.tokens.length > 0) {
+    console.log(`${accountIdText} is already associated with USDC (${USDC_TESTNET}) — nothing to do.`);
 } else {
     const client = Client.forTestnet().setOperator(accountId, key);
     const tx = await new TokenAssociateTransaction()
