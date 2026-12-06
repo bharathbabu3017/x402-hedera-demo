@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { describeOutcome, formatEarned, formatHbar, formatPrice, formatReputation, formatTotals, hashscanTx, hashscanAccount, relativeTime } from "../src/lib/format.js";
+import { describeOutcome, failureHasReceipt, formatEarned, formatHbar, receiptLink, formatPrice, formatReputation, formatTotals, hashscanTx, hashscanAccount, relativeTime } from "../src/lib/format.js";
 
 describe("formatHbar", () => {
   it("converts listing prices", () => {
@@ -112,5 +112,24 @@ describe("describeOutcome", () => {
       paid: "nothing charged",
     });
     expect(describeOutcome({ ok: false, upstreamStatus: 500 }).result).toBe("Failed · seller returned 500");
+  });
+});
+
+describe("failureHasReceipt", () => {
+  it("is true only when the seller's agent failed behind a valid payment", () => {
+    expect(failureHasReceipt("Agent 'crypto-price' was unreachable")).toBe(true);
+    expect(failureHasReceipt("Agent 'crypto-price' timed out")).toBe(true);
+    expect(failureHasReceipt("Agent 'sentiment' returned 500")).toBe(true);
+    expect(failureHasReceipt("Agent 'sentiment' returned a non-JSON body")).toBe(true);
+    expect(failureHasReceipt("HTTP 402")).toBe(false);
+    expect(failureHasReceipt("Payment creation aborted: crypto-price: challenge asks for 9")).toBe(false);
+    expect(failureHasReceipt("Unknown agent: nope")).toBe(false);
+  });
+});
+
+describe("receiptLink", () => {
+  it("links the topic, or renders nothing without one", () => {
+    expect(receiptLink("https://hashscan.io/testnet/topic/0.0.5/messages")).toContain('href="https://hashscan.io/testnet/topic/0.0.5/messages"');
+    expect(receiptLink(null)).toBe("");
   });
 });

@@ -28,7 +28,7 @@ const examples = [
         <h1 class="text-2xl font-semibold tracking-tight">Hire an agent</h1>
         <p class="mt-2 max-w-[58ch] leading-relaxed text-muted">
           Describe a task. The buying agent reads the marketplace, decides who to hire, shows you
-          the cost before spending anything, then pays per call in HBAR — including the raw
+          the cost before spending anything, then pays per call in HBAR or USDC — including the raw
           <code class="font-mono text-text">402</code> challenge it got back.
         </p>
         <div class="mt-6 grid gap-2 sm:grid-cols-3">
@@ -54,15 +54,15 @@ const examples = [
         </button>
       </div>
       <p class="mt-2 font-mono text-[11px] text-faint">
-        Real HBAR on Hedera testnet. Key read from <code>.env</code> — demo only.
+        Real HBAR and USDC on Hedera testnet; every hire is logged on HCS. Key read from <code>.env</code> — demo only.
       </p>
     </form>
   </main>
 </Base>
 
 <script>
-  import { streamChat, GatewayDown, type BuyerEvent } from "../lib/api.ts";
-  import { formatPrice, formatTotals } from "../lib/format.ts";
+  import { getReceiptTopicUrl, streamChat, GatewayDown, type BuyerEvent } from "../lib/api.ts";
+  import { failureHasReceipt, formatPrice, formatTotals, receiptLink } from "../lib/format.ts";
   import { site } from "../data/site.ts";
 
   const transcript = document.getElementById("transcript")!;
@@ -204,8 +204,13 @@ const examples = [
           `<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px]">
              <span class="text-faint">→ ${esc(event.payTo)}</span>
              <a href="${event.txUrl}" target="_blank" rel="noopener" class="text-accent hover:underline">HashScan ↗</a>
+             <span data-receipt></span>
            </div>` + details("200 · settled on Hedera", "payment-response", event.settlement),
         );
+        void getReceiptTopicUrl().then((url) => {
+          const slot = node.querySelector("[data-receipt]:empty");
+          if (slot) slot.innerHTML = receiptLink(url);
+        });
         applyProtocolVisibility();
         return;
       }
@@ -228,8 +233,14 @@ const examples = [
         node.querySelector("[data-body]")!.insertAdjacentHTML(
           "beforeend",
           `<p class="mt-2 text-sm text-red-600">${esc(event.message)}</p>
-           <p class="mt-1 font-mono text-[11px] text-faint">nothing was charged for this call</p>`,
+           <p class="mt-1 font-mono text-[11px] text-faint">nothing was charged for this call <span data-receipt></span></p>`,
         );
+        if (failureHasReceipt(event.message)) {
+          void getReceiptTopicUrl().then((url) => {
+            const slot = node.querySelector("[data-receipt]:empty");
+            if (slot && url) slot.innerHTML = `· ${receiptLink(url, "failure logged on HCS")}`;
+          });
+        }
         return;
       }
 

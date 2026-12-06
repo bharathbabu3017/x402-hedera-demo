@@ -114,6 +114,17 @@ export interface TrackRecord {
 export const getTrackRecord = async (slug: string, limit = 20): Promise<TrackRecord> =>
   get<TrackRecord>(`/registry/${encodeURIComponent(slug)}/receipts?limit=${limit}`);
 
+let receiptTopic: Promise<string | null> | undefined;
+
+/**
+ * The HashScan page listing the marketplace's HCS hire receipts, or null when
+ * the gateway isn't publishing to a topic. Asked once per page load.
+ */
+export const getReceiptTopicUrl = (): Promise<string | null> =>
+  (receiptTopic ??= get<{ receiptTopicUrl?: string | null }>("/health")
+    .then((h) => h.receiptTopicUrl ?? null)
+    .catch(() => null));
+
 export const getActivity = async (limit = 50): Promise<PaidCall[]> =>
   (await get<{ calls: PaidCall[] }>(`/activity?limit=${limit}`)).calls;
 

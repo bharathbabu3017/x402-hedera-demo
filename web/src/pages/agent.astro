@@ -20,6 +20,7 @@ import WalletBar from "../components/WalletBar.astro";
 <script>
   import {
     getAgent,
+    getReceiptTopicUrl,
     getTrackRecord,
     streamHire,
     GatewayDown,
@@ -28,10 +29,12 @@ import WalletBar from "../components/WalletBar.astro";
   } from "../lib/api.ts";
   import {
     describeOutcome,
+    failureHasReceipt,
     formatEarned,
     formatPrice,
     formatReputation,
     hashscanAccount,
+    receiptLink,
     relativeTime,
     reputationToneClass,
   } from "../lib/format.ts";
@@ -236,6 +239,7 @@ import WalletBar from "../components/WalletBar.astro";
               `<div class="flex flex-wrap gap-x-4 font-mono text-[11px]">
                  <span class="text-faint">→ ${escape(event.payTo)}</span>
                  <a href="${event.txUrl}" target="_blank" rel="noopener" class="text-accent hover:underline">HashScan ↗</a>
+                 ${receiptLink(await getReceiptTopicUrl())}
                </div>` + block("200 settled on Hedera", "payment-response", event.settlement),
             );
           } else if (event.type === "step-result") {
@@ -251,7 +255,11 @@ import WalletBar from "../components/WalletBar.astro";
             outputEl.insertAdjacentHTML(
               "beforeend",
               `<p class="text-sm text-red-600">${escape(event.message)}</p>
-               <p class="font-mono text-[11px] text-faint">nothing was charged</p>`,
+               <p class="font-mono text-[11px] text-faint">nothing was charged${
+                 failureHasReceipt(event.message) && (await getReceiptTopicUrl())
+                   ? ` · ${receiptLink(await getReceiptTopicUrl(), "failure logged on HCS")}`
+                   : ""
+               }</p>`,
             );
           } else if (event.type === "refused") {
             statusEl.innerHTML = `<span class="text-red-600">over budget</span>`;

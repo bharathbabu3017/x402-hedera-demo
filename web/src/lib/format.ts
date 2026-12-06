@@ -85,6 +85,20 @@ export const describeOutcome = (e: {
   return { result: "Delivered", paid: e.amount ? formatPrice(e.amount, e.asset) : "—" };
 };
 
+/**
+ * Whether a failed hire left an HCS receipt. Only failures of the seller's
+ * agent behind a valid payment are logged — the gateway's 502 messages start
+ * "Agent '<slug>' …". A refused, unpaid or over-budget request isn't a hire.
+ */
+export const failureHasReceipt = (message: string): boolean =>
+  /^Agent '[^']+' (was unreachable|timed out|returned )/.test(message);
+
+/** The link shown beside a hire that has an HCS receipt. */
+export const receiptLink = (topicUrl: string | null, label = "HCS receipt"): string =>
+  topicUrl
+    ? `<a href="${topicUrl}" target="_blank" rel="noopener" class="text-accent hover:underline">${label} ↗</a>`
+    : "";
+
 export type ReputationTone = "good" | "warn" | "bad" | "new";
 
 /** Badge text and colour for an agent's delivery record. */
