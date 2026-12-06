@@ -1,4 +1,5 @@
 import { site } from "../data/site.ts";
+import type { Reputation } from "./api.ts";
 
 /** 100_000_000 tinybar = 1 HBAR. Display only — never arithmetic. */
 export const formatHbar = (tinybar: number | string): string => {
@@ -32,4 +33,31 @@ export const relativeTime = (iso: string): string => {
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
   if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
   return `${Math.floor(seconds / 86400)}d ago`;
+};
+
+export type ReputationTone = "good" | "warn" | "bad" | "new";
+
+/** Badge text and colour for an agent's delivery record. */
+export const formatReputation = (
+  rep: Reputation | undefined,
+): { label: string; tone: ReputationTone; title: string } => {
+  if (!rep || rep.attempts === 0 || rep.successRate === null) {
+    return { label: "new", tone: "new", title: "No paid hires recorded yet" };
+  }
+  const pct = Math.round(rep.successRate * 100);
+  const latency = rep.avgLatencyMs === null ? "" : ` · ${(rep.avgLatencyMs / 1000).toFixed(1)}s`;
+  const tone: ReputationTone = pct >= 90 ? "good" : pct >= 60 ? "warn" : "bad";
+  const where = rep.source === "hcs" ? "on-ledger HCS receipts" : "this gateway's local log";
+  return {
+    label: `${pct}% delivered${latency}`,
+    tone,
+    title: `${rep.delivered} of ${rep.attempts} paid hires delivered, from ${where}`,
+  };
+};
+
+export const reputationToneClass: Record<ReputationTone, string> = {
+  good: "border-accent/40 text-accent",
+  warn: "border-amber-500/40 text-amber-500",
+  bad: "border-red-500/40 text-red-500",
+  new: "border-border text-faint",
 };

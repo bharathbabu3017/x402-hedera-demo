@@ -18,8 +18,14 @@ import WalletBar from "../components/WalletBar.astro";
 </Base>
 
 <script>
-  import { getListing, streamHire, GatewayDown, type BuyerEvent, type Listing } from "../lib/api.ts";
-  import { formatHbar, hashscanAccount, relativeTime } from "../lib/format.ts";
+  import { getAgent, streamHire, GatewayDown, type BuyerEvent, type Listing } from "../lib/api.ts";
+  import {
+    formatHbar,
+    formatReputation,
+    hashscanAccount,
+    relativeTime,
+    reputationToneClass,
+  } from "../lib/format.ts";
   import { site } from "../data/site.ts";
 
   const root = document.getElementById("agent-detail")!;
@@ -30,8 +36,9 @@ import WalletBar from "../components/WalletBar.astro";
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
     );
 
-  const render = (l: Listing) => {
+  const render = (l: Listing, receiptTopicUrl: string | null) => {
     document.title = `${l.name} | Agent Marketplace`;
+    const rep = formatReputation(l.reputation);
 
     const fields = Object.entries(l.inputSchema);
     const exampleBody = Object.fromEntries(
@@ -60,7 +67,16 @@ import WalletBar from "../components/WalletBar.astro";
         ${l.tags.map((t) => `<span class="rounded border border-border px-1.5 py-0.5 font-mono text-[11px] text-faint">${escape(t)}</span>`).join("")}
       </div>
 
-      <div class="mt-10 grid gap-4 sm:grid-cols-3">
+      <div class="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="rounded-xl border border-border bg-surface p-5" title="${escape(rep.title)}">
+          <div class="font-mono text-xs text-faint">reliability</div>
+          <div class="tabular mt-1 text-2xl font-semibold ${reputationToneClass[rep.tone].split(" ").pop()}">${escape(rep.label)}</div>
+          ${
+            receiptTopicUrl
+              ? `<a href="${receiptTopicUrl}" target="_blank" rel="noopener" class="mt-1 inline-block font-mono text-[11px] text-muted hover:text-accent">verify on HCS ↗</a>`
+              : ""
+          }
+        </div>
         <div class="rounded-xl border border-border bg-surface p-5">
           <div class="font-mono text-xs text-faint">calls</div>
           <div class="tabular mt-1 text-2xl font-semibold">${l.calls}</div>
@@ -244,8 +260,8 @@ import WalletBar from "../components/WalletBar.astro";
     root.innerHTML = `<p class="text-muted">No agent specified. <a href="/#browse" class="text-accent hover:underline">Browse all agents</a>.</p>`;
   } else {
     try {
-      const listing = await getListing(slug);
-      render(listing);
+      const { listing, receiptTopicUrl } = await getAgent(slug);
+      render(listing, receiptTopicUrl);
       wireTryForm(listing);
     } catch (err) {
       root.innerHTML =

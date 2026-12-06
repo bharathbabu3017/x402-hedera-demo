@@ -6,6 +6,15 @@ export interface InputField {
   description: string;
 }
 
+/** An agent's delivery record — from HCS receipts when the gateway has a topic. */
+export interface Reputation {
+  source: "hcs" | "local";
+  attempts: number;
+  delivered: number;
+  successRate: number | null;
+  avgLatencyMs: number | null;
+}
+
 export interface Listing {
   slug: string;
   name: string;
@@ -19,6 +28,7 @@ export interface Listing {
   createdAt: string;
   calls: number;
   earnedTinybar: number;
+  reputation?: Reputation;
 }
 
 export interface PaidCall {
@@ -58,7 +68,17 @@ export const getRegistry = async (): Promise<Listing[]> =>
   (await get<{ listings: Listing[] }>("/registry")).listings;
 
 export const getListing = async (slug: string): Promise<Listing> =>
-  (await get<{ listing: Listing }>(`/registry/${encodeURIComponent(slug)}`)).listing;
+  (await getAgent(slug)).listing;
+
+/** A listing plus the HCS topic its reputation can be verified against, if any. */
+export const getAgent = async (
+  slug: string,
+): Promise<{ listing: Listing; receiptTopicUrl: string | null }> => {
+  const body = await get<{ listing: Listing; receiptTopicUrl?: string | null }>(
+    `/registry/${encodeURIComponent(slug)}`,
+  );
+  return { listing: body.listing, receiptTopicUrl: body.receiptTopicUrl ?? null };
+};
 
 export const getActivity = async (limit = 50): Promise<PaidCall[]> =>
   (await get<{ calls: PaidCall[] }>(`/activity?limit=${limit}`)).calls;

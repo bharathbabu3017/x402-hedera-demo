@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatHbar, hashscanTx, hashscanAccount, relativeTime } from "../src/lib/format.js";
+import { formatHbar, formatReputation, hashscanTx, hashscanAccount, relativeTime } from "../src/lib/format.js";
 
 describe("formatHbar", () => {
   it("converts listing prices", () => {
@@ -60,5 +60,26 @@ describe("relativeTime", () => {
   it("never shows a negative age for a row written a moment ago", () => {
     const slightlyFuture = new Date(Date.now() + 500).toISOString();
     expect(relativeTime(slightlyFuture)).toBe("0s ago");
+  });
+});
+
+describe("formatReputation", () => {
+  it("labels an agent with no record as new", () => {
+    expect(formatReputation(undefined).tone).toBe("new");
+    expect(
+      formatReputation({ source: "hcs", attempts: 0, delivered: 0, successRate: null, avgLatencyMs: null }).label,
+    ).toBe("new");
+  });
+
+  it("grades by delivery rate and names the source", () => {
+    const good = formatReputation({ source: "hcs", attempts: 10, delivered: 10, successRate: 1, avgLatencyMs: 800 });
+    expect(good).toMatchObject({ label: "100% delivered · 0.8s", tone: "good" });
+    expect(good.title).toMatch(/HCS/);
+    expect(
+      formatReputation({ source: "local", attempts: 4, delivered: 3, successRate: 0.75, avgLatencyMs: null }),
+    ).toMatchObject({ label: "75% delivered", tone: "warn" });
+    expect(
+      formatReputation({ source: "local", attempts: 4, delivered: 1, successRate: 0.25, avgLatencyMs: null }).tone,
+    ).toBe("bad");
   });
 });
