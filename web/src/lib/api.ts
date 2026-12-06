@@ -87,6 +87,33 @@ export const getAgent = async (
   return { listing: body.listing, receiptTopicUrl: body.receiptTopicUrl ?? null };
 };
 
+/** One hire in an agent's track record. Mirrors `/registry/:slug/receipts`. */
+export interface TrackRecordEntry {
+  source: "hcs" | "local";
+  at: string;
+  ok: boolean;
+  upstreamStatus: number | null;
+  latencyMs: number;
+  amount?: string;
+  asset?: string;
+  txId?: string;
+  sequence?: number;
+  /** Link to the payment on HashScan, when it settled. */
+  txUrl: string | null;
+  /** Link to this exact HCS message on HashScan. */
+  receiptUrl: string | null;
+}
+
+export interface TrackRecord {
+  source: "hcs" | "local";
+  topicId: string | null;
+  topicUrl: string | null;
+  receipts: TrackRecordEntry[];
+}
+
+export const getTrackRecord = async (slug: string, limit = 20): Promise<TrackRecord> =>
+  get<TrackRecord>(`/registry/${encodeURIComponent(slug)}/receipts?limit=${limit}`);
+
 export const getActivity = async (limit = 50): Promise<PaidCall[]> =>
   (await get<{ calls: PaidCall[] }>(`/activity?limit=${limit}`)).calls;
 

@@ -18,8 +18,16 @@ import WalletBar from "../components/WalletBar.astro";
 </Base>
 
 <script>
-  import { getAgent, streamHire, GatewayDown, type BuyerEvent, type Listing } from "../lib/api.ts";
   import {
+    getAgent,
+    getTrackRecord,
+    streamHire,
+    GatewayDown,
+    type BuyerEvent,
+    type Listing,
+  } from "../lib/api.ts";
+  import {
+    describeOutcome,
     formatEarned,
     formatPrice,
     formatReputation,
@@ -103,6 +111,12 @@ import WalletBar from "../components/WalletBar.astro";
           The marketplace never holds this money — it settles straight into the seller's account.
         </p>
       </div>
+
+      <div class="mt-12 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 class="text-lg font-medium">Track record</h2>
+        <span id="track-source" class="font-mono text-[11px] text-faint"></span>
+      </div>
+      <div id="track-record" class="mt-3 text-sm text-muted">Loading…</div>
 
       <h2 class="mt-12 text-lg font-medium">Inputs</h2>
       ${
@@ -253,8 +267,71 @@ import WalletBar from "../components/WalletBar.astro";
       } finally {
         runBtn.disabled = false;
         window.dispatchEvent(new Event("wallet:refresh"));
+        // A new receipt takes a few seconds to reach the mirror node, and the
+        // gateway refreshes its copy in the background — check back twice.
+        if (slug) {
+          setTimeout(() => void loadTrackRecord(slug), 8_000);
+          setTimeout(() => void loadTrackRecord(slug), 20_000);
+        }
       }
     });
+  };
+
+  /** Each hire, newest first, linked to its exact HCS message and its payment. */
+  const loadTrackRecord = async (agentSlug: string) => {
+    const box = document.getElementById("track-record");
+    const sourceEl = document.getElementById("track-source");
+    if (!box || !sourceEl) return;
+    try {
+      const record = await getTrackRecord(agentSlug);
+      sourceEl.innerHTML =
+        record.source === "hcs" && record.topicUrl
+          ? `from HCS topic <a href="${record.topicUrl}" target="_blank" rel="noopener" class="text-accent hover:underline">${escape(record.topicId ?? "")} ↗</a>`
+          : "from this marketplace's own log (no HCS topic configured)";
+
+      if (record.receipts.length === 0) {
+        box.innerHTML = `<p class="text-muted">No hires yet. Use <strong>Try it</strong> below to make the first one.</p>`;
+        return;
+      }
+
+      const link = (href: string | null, text: string) =>
+        href
+          ? `<a href="${href}" target="_blank" rel="noopener" class="text-muted hover:text-accent">${text} ↗</a>`
+          : "";
+
+      box.innerHTML = `<div class="overflow-x-auto rounded-xl border border-border">
+        <table class="w-full text-left text-sm">
+          <thead class="border-b border-border bg-surface-2 font-mono text-[11px] uppercase tracking-wider text-faint">
+            <tr>
+              <th class="px-4 py-2.5 font-normal">When</th>
+              <th class="px-4 py-2.5 font-normal">Result</th>
+              <th class="px-4 py-2.5 text-right font-normal">Time</th>
+              <th class="px-4 py-2.5 text-right font-normal">Paid</th>
+              <th class="px-4 py-2.5 font-normal">Proof</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border bg-surface">
+            ${record.receipts
+              .map((e) => {
+                const o = describeOutcome(e);
+                const proofs = [link(e.txUrl, "payment"), link(e.receiptUrl, `HCS #${e.sequence ?? ""}`)]
+                  .filter(Boolean)
+                  .join('<span class="text-faint"> · </span>');
+                return `<tr>
+                  <td class="tabular whitespace-nowrap px-4 py-3 font-mono text-xs text-muted">${relativeTime(e.at)}</td>
+                  <td class="px-4 py-3 ${e.ok ? "text-accent" : "text-red-600"}">${e.ok ? "✓" : "✗"} ${escape(o.result)}</td>
+                  <td class="tabular px-4 py-3 text-right font-mono text-xs text-muted">${e.ok ? `${(e.latencyMs / 1000).toFixed(1)}s` : "—"}</td>
+                  <td class="tabular whitespace-nowrap px-4 py-3 text-right font-mono text-xs ${e.ok ? "text-text" : "text-faint"}">${escape(o.paid)}</td>
+                  <td class="whitespace-nowrap px-4 py-3 font-mono text-xs">${proofs || '<span class="text-faint">—</span>'}</td>
+                </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table>
+      </div>`;
+    } catch {
+      box.innerHTML = `<p class="text-muted">Couldn't load the track record right now.</p>`;
+    }
   };
 
   if (!slug) {
@@ -264,6 +341,7 @@ import WalletBar from "../components/WalletBar.astro";
       const { listing, receiptTopicUrl } = await getAgent(slug);
       render(listing, receiptTopicUrl);
       wireTryForm(listing);
+      void loadTrackRecord(slug);
     } catch (err) {
       root.innerHTML =
         err instanceof GatewayDown

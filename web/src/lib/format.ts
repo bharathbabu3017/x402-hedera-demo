@@ -66,6 +66,25 @@ export const relativeTime = (iso: string): string => {
   return `${Math.floor(seconds / 86400)}d ago`;
 };
 
+/** Plain-language outcome for one hire in an agent's track record. */
+export const describeOutcome = (e: {
+  ok: boolean;
+  upstreamStatus: number | null;
+  amount?: string;
+  asset?: string;
+}): { result: string; paid: string } => {
+  if (!e.ok) {
+    return {
+      result:
+        e.upstreamStatus === null
+          ? "Failed · seller unreachable"
+          : `Failed · seller returned ${e.upstreamStatus}`,
+      paid: "nothing charged",
+    };
+  }
+  return { result: "Delivered", paid: e.amount ? formatPrice(e.amount, e.asset) : "—" };
+};
+
 export type ReputationTone = "good" | "warn" | "bad" | "new";
 
 /** Badge text and colour for an agent's delivery record. */

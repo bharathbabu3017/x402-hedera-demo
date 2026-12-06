@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatEarned, formatHbar, formatPrice, formatReputation, formatTotals, hashscanTx, hashscanAccount, relativeTime } from "../src/lib/format.js";
+import { describeOutcome, formatEarned, formatHbar, formatPrice, formatReputation, formatTotals, hashscanTx, hashscanAccount, relativeTime } from "../src/lib/format.js";
 
 describe("formatHbar", () => {
   it("converts listing prices", () => {
@@ -94,5 +94,23 @@ describe("asset formatting", () => {
     expect(formatTotals({ "0.0.0": 7_000_000, "0.0.429274": 50_000 })).toBe("0.07 ℏ + 0.05 USDC");
     expect(formatTotals(undefined, 2_000_000)).toBe("0.02 ℏ");
     expect(formatEarned({ earnedTinybar: 0, earned: {} })).toBe("0 ℏ");
+  });
+});
+
+describe("describeOutcome", () => {
+  it("names delivered hires with what was paid", () => {
+    expect(describeOutcome({ ok: true, upstreamStatus: 200, amount: "20000", asset: "0.0.429274" })).toEqual({
+      result: "Delivered",
+      paid: "0.02 USDC",
+    });
+    expect(describeOutcome({ ok: true, upstreamStatus: 200 }).paid).toBe("—");
+  });
+
+  it("explains failures and that nothing was charged", () => {
+    expect(describeOutcome({ ok: false, upstreamStatus: null, amount: "0" })).toEqual({
+      result: "Failed · seller unreachable",
+      paid: "nothing charged",
+    });
+    expect(describeOutcome({ ok: false, upstreamStatus: 500 }).result).toBe("Failed · seller returned 500");
   });
 });
