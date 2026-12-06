@@ -21,7 +21,7 @@ import {
 } from "./plan.js";
 import { HBAR_ASSET } from "./listing.js";
 
-export const PLANNER_MODEL = "claude-opus-5";
+export const PLANNER_MODEL = "claude-opus-5-5";
 
 /**
  * `input` is name/value pairs rather than a map: structured outputs reject any
@@ -150,8 +150,9 @@ export const planTask = async (task: string, listings: Listing[]): Promise<Plan>
             model: PLANNER_MODEL,
             max_tokens: 16000,
             // Choosing between overlapping agents on price and capability is the
-            // whole job — worth the default effort rather than rushing it.
-            output_config: { format: zodOutputFormat(PlanSchema) },
+            // whole job, so it gets high effort. Pinned explicitly: Opus 5.5
+            // defaults to medium, one level below what Opus 5 used.
+            output_config: { effort: "high", format: zodOutputFormat(PlanSchema) },
             messages: [
                 {
                     role: "user",

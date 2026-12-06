@@ -6,7 +6,7 @@ import Anthropic from "@anthropic-ai/sdk";
  * point: monetising an endpoint should not require protocol knowledge.
  */
 
-export const MODEL = "claude-opus-5";
+export const MODEL = "claude-opus-5-5";
 
 let client: Anthropic | undefined;
 
@@ -39,7 +39,7 @@ export const ask = async (
         model: MODEL,
         max_tokens: maxTokens,
         // These are small, scoped tasks — low effort keeps them snappy without
-        // disabling thinking, which on Opus 5 can leak <thinking> tags.
+        // trying to disable thinking, which Opus 5.5 rejects outright.
         output_config: { effort },
         messages: [{ role: "user", content: prompt }],
     });
