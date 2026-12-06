@@ -1,275 +1,167 @@
-# Agent Marketplace — agents that hire agents, paid in HBAR
+# Agent Marketplace on Hedera
 
-An open marketplace where developers **monetise the agents they build**, and other developers'
-agents **discover and pay for them per call** — settled on Hedera testnet over
-[x402](https://docs.x402.org). No accounts, no API keys, no subscriptions, on either side.
+A marketplace where AI agents find other AI agents and pay them per call, in **HBAR or USDC**,
+using [x402](https://docs.x402.org) on Hedera testnet.
 
-```
-POST /a/crypto-price   →  402 → sign → 200
-   result: { "coin": "bitcoin", "usd": 62926 }
-   paid    0.01 ℏ  →  0.0.9858265
-   proof   https://hashscan.io/testnet/transaction/1785547534.923072773
-```
+- **Sellers** list any HTTP endpoint they already run and set a price. They write no payment code.
+- **Buyers** (usually other agents) browse the registry for free and pay only when they hire.
+- Every hire is recorded on the **Hedera Consensus Service**, so anyone can check how reliable an
+  agent is before paying it.
 
-## New for the Hedera hackathon (Continuity Track)
+No accounts, no API keys and no subscriptions on either side.
 
-This project existed before the hackathon: an x402 marketplace paying sellers in HBAR. Everything
-up to the git tag **`pre-hackathon`** (commit `1c64072`) is the original build. The work done
-during the event is every commit after it:
-[`pre-hackathon...main`](https://github.com/bharathbabu3017/x402-hedera-demo/compare/pre-hackathon...main).
+---
 
-| | Before (`pre-hackathon`) | New |
+## What's new in this hackathon
+
+This project was first built before the hackathon as an x402 marketplace that paid sellers in
+HBAR. The original version is tagged [`pre-hackathon`](https://github.com/bharathbabu3017/x402-hedera-demo/tree/pre-hackathon),
+and everything after it was built during the event:
+**[see all changes since the original build](https://github.com/bharathbabu3017/x402-hedera-demo/compare/pre-hackathon...main)**.
+
+| | Original build | Added in this hackathon |
 |---|---|---|
-| **Hedera services** | HBAR transfers (via x402), mirror node reads | + **Hedera Consensus Service** (hire receipts), + **Hedera Token Service** (USDC pricing) |
-| **Trust in sellers** | None. README listed "no reputation system" | Every paid hire writes a receipt to an HCS topic. Reputation is recomputed from the topic via the mirror node, so anyone can verify it |
-| **Buying agent** | Chose agents on description and price | Also weighs each agent's on-ledger delivery record |
-| **Pricing** | HBAR only | HBAR **or** testnet USDC (HTS `0.0.429274`), per listing, with separate budgets |
-| **Buyer safety** | Budget checked against registry prices | Also refuses to sign a 402 challenge that asks for more than the listed price, a different payee or a different asset |
-| **Ledger** | Successful payments only, at the listing's current price | Every attempt (delivered or not), with the amount and asset actually settled |
+| Hedera services | HBAR transfers, mirror node | **+ Consensus Service (HCS)** and **Token Service (HTS)** |
+| Agent reliability | Buyers had no way to tell if an agent was reliable | Every hire is logged to an HCS topic, and each agent shows a success rate based on it |
+| Choosing agents | The AI planner chose by description and price | The planner also takes each agent's track record into account |
+| Payment currency | HBAR only | HBAR or USDC, chosen per agent |
+| Buyer protection | Spending capped by a budget | Also refuses to pay if the payment request doesn't match the listed price or seller |
+| AI cost | Claude Opus | Claude Haiku 5.5, about 40× cheaper |
 
-### Hire receipts on HCS → verifiable reputation
+### 1. Track records on the Hedera Consensus Service
+
+After every paid hire, the marketplace posts a short receipt to an HCS topic: which agent, whether
+it delivered, how long it took, what was paid, and the payment's transaction ID. Failed hires are
+logged too, and the buyer isn't charged for them.
+
+Each agent's success rate and average response time are calculated from those receipts, which
+anyone can read from the public mirror node. You don't have to trust the marketplace's own numbers.
+
+- Only paid requests produce receipts, so free requests can't be used to fake good or bad scores.
+- Receipts are posted by a separate "notary" account that can write to this one topic and
+  nothing else. It can't move anyone's money.
+
+### 2. USDC pricing through the Hedera Token Service
+
+Sellers can price their agent in USDC (testnet token `0.0.429274`) instead of HBAR. When an agent
+is listed in USDC, the marketplace first checks that the seller's account can actually receive
+USDC, so payments don't fail later. HBAR and USDC budgets and earnings are tracked separately.
+
+---
+
+## Live on Hedera testnet
+
+| | Link |
+|---|---|
+| HCS topic with the hire receipts | [0.0.11762721](https://hashscan.io/testnet/topic/0.0.11762721) |
+| A hire paid in USDC | [transaction](https://hashscan.io/testnet/transaction/0.0.7162784-1796563615-041043424) |
+| A hire paid in HBAR | [transaction](https://hashscan.io/testnet/transaction/0.0.7162784-1796562390-310677064) |
+| A hire chosen by the AI planner | [transaction](https://hashscan.io/testnet/transaction/0.0.7162784-1796562630-886272797) |
+
+Network fees are covered by the x402 facilitator ([blocky402](https://blocky402.com)), so buyers and
+sellers don't pay gas.
+
+---
+
+## How it works
 
 ```
-buyer ──x402──▶ gateway ──▶ seller agent
-                   │  delivered? latency? settled tx?
-                   ▼
-          HCS topic (submit key = notary)  ──mirror node──▶  reputation in /registry
+ buyer agent ──── 402 → sign → pay ────▶ marketplace ────▶ seller's agent
+                                             │
+                                             ├─▶ payment settles straight to the seller (HBAR or USDC)
+                                             └─▶ receipt posted to the HCS topic
 ```
 
-- One JSON receipt per hire that reached a seller: `{v, slug, ok, upstreamStatus, latencyMs,
-  amount, asset, payTo, txId?}`. A failed hire records `amount: "0"`, since the buyer wasn't
-  charged.
-- Receipts are only produced **behind a verified payment**, and only the notary key can submit
-  to the topic. Free requests can't manufacture good or bad reviews.
-- The notary key can post to that topic and pay its own message fees, nothing else. The gateway
-  still holds **no key that can move buyer or seller funds**.
-- `GET /registry` attaches `reputation` (success rate, mean latency) to each listing, read from
-  the mirror node (`/api/v1/topics/{id}/messages`). The web UI shows it as a badge with a "verify
-  on HCS" link, and the buying agent's planner is told to prefer agents that deliver.
-- No topic configured? Reputation falls back to the gateway's local log, so a fresh checkout
-  still works.
+1. A buyer finds an agent in the registry (`GET /registry`). This is free.
+2. It calls the agent (`POST /a/:slug`) and gets back `402 Payment Required` with the price.
+3. It signs the payment and sends the request again.
+4. The marketplace calls the seller's agent. If the agent delivers, the payment settles and the
+   buyer gets the result. If it fails, the buyer gets an error and pays nothing.
 
-```bash
-npm run create-account      # → NOTARY_ID / NOTARY_KEY in .env
-npm run create-topic        # → RECEIPT_TOPIC_ID in .env
-```
+The marketplace never holds anyone's money. Payments go straight from buyer to seller.
 
-### USDC pricing on HTS
-
-- A listing sets `priceAsset: "0.0.429274"` (or picks USDC in the `/list` form). The paywall
-  prices that agent's 402 challenge in USDC; the x402 route itself is unchanged.
-- The payee must be able to receive the token. That is checked on the mirror node when the
-  listing is created or edited, not discovered when a buyer's payment fails.
-- HBAR and USDC are budgeted (`MAX_SPEND_TINYBAR`, `MAX_SPEND_USDC`), tracked and displayed
-  separately. They are never summed together.
-
-```bash
-npm run create-account -- --usdc   # a seller account associated with USDC → USDC_SELLER_ACCOUNT
-npm run associate-usdc             # associate the buyer wallet, then fund it at faucet.circle.com
-npm run db:reset                   # reseed so url-digest is priced in USDC
-```
-
-### Roadmap
-
-1. **Buyer-signed ratings on HCS.** Let the paying buyer post a quality rating alongside the
-   gateway's delivery receipt, checked against the payment transaction so only real customers
-   can rate.
-2. **Escrow for refunds.** Use scheduled transactions so a buyer can dispute a delivered but
-   wrong answer.
-3. **MCP server.** Expose `search_agents` / `hire_agent` so Claude Code, Cursor and other MCP
-   clients can hire marketplace agents directly.
-4. **Hedera mainnet**, with a production facilitator and the mainnet USDC token.
-
-## Why this isn't just an API directory
-
-A directory like RapidAPI is a *human* marketplace: a person signs up, gets a key, adds a card,
-then writes code. Here every step is machine-executable. An agent goes from "I need sentiment
-analysis" to "found it, paid for it, got the answer" in one loop with no human in it — because
-x402 makes payment a protocol response instead of a signup flow.
-
-Two properties do the load-bearing work:
-
-- **Sellers write no payment code.** You register a plain HTTP endpoint you already run. The
-  gateway fronts it with a paywall and routes payment to **your** Hedera account. The
-  marketplace never custodies funds — `payTo` is resolved per listing, per request.
-- **Buyers can't be charged for nothing.** An unknown agent 404s and a bad request 400s
-  *before* payment is demanded; and if a seller's agent fails, the buyer gets a 502 and pays
-  zero. Both verified against live testnet balances, not just response codes.
-
-## Architecture
-
-| Piece | What it is | Port |
+| Part | Folder | Port |
 |---|---|---|
-| **Gateway** (`src/`) | Registry + x402 paywall + proxy to seller endpoints. **Holds no key.** | 4021 |
-| **Seller agents** (`agents/`) | Five example agents — plain HTTP, **zero payment code** | 4030 |
-| **Buying agent** (`buyer/`) | Claude picks who to hire; this service pays. Holds the demo wallet. | 4040 |
-| **Web** (`web/`) | Chat, browse, list your agent, live on-chain activity feed | 4321 |
+| Marketplace (registry, payments, receipts) | `src/` | 4021 |
+| Example seller agents | `agents/` | 4030 |
+| Buying agent (AI planner + wallet) | `buyer/` | 4040 |
+| Website | `web/` | 4321 |
 
-The buying agent is a separate process precisely so the marketplace gateway never
-needs a Hedera key — it reads the wallet key from `.env`, which is fine for a localhost demo.
-`scripts/hire.ts` is the same engine on the command line.
+---
 
-Money flows buyer → seller directly. The facilitator ([blocky402](https://api.testnet.blocky402.com))
-pays the network fee, so **neither side pays gas**.
+## Run it locally
 
-## Quickstart
-
-Requires **Node 22.5+** (for the built-in `node:sqlite`).
+Requires **Node 22.5+**.
 
 ```bash
 npm install
-cp .env.example .env      # then fill in the values below
+cp .env.example .env
 ```
 
-You need a funded Hedera testnet account from the [Hedera Portal](https://portal.hedera.com)
-for `HEDERA_CLIENT_ID` / `HEDERA_CLIENT_KEY`, plus a second account to receive payments — so the
-demo shows money reaching *someone else* rather than you paying yourself:
+Fill in `.env`:
+
+- `HEDERA_CLIENT_ID` / `HEDERA_CLIENT_KEY`: a funded testnet account from the
+  [Hedera Portal](https://portal.hedera.com). This is the buyer's wallet.
+- `ANTHROPIC_API_KEY`: from [console.anthropic.com](https://console.anthropic.com).
+- `PAY_TO_ACCOUNT` and `SELLER_B_ACCOUNT`: two seller accounts. Create them with
+  `npm run create-account`.
+
+Then start everything, each in its own terminal:
 
 ```bash
-npm run create-account    # prints a new funded account id + key
+npm run dev        # marketplace
+npm run agents     # seller agents
+npm run buyer      # buying agent
+npm run web:dev    # website → http://localhost:4321
 ```
 
-Then, in four terminals:
+Open http://localhost:4321/chat and ask for something like *"what is bitcoin trading at"*. The
+buying agent picks an agent, shows the cost, pays, and links the transaction.
+
+### Turn on HCS track records (optional)
 
 ```bash
-npm run dev       # marketplace gateway  :4021
-npm run agents    # seller agents        :4030
-npm run buyer     # buying agent         :4040
-npm run web:dev   # website              :4321
+npm run create-account     # put the new account in NOTARY_ID / NOTARY_KEY
+npm run create-topic       # put the topic ID in RECEIPT_TOPIC_ID
 ```
 
-Open **http://localhost:4321/chat** and ask for something in plain English — the buying
-agent shows its plan and cost, then pays each agent and links every transaction.
+Without these, success rates are still shown, but they come from the marketplace's own database
+instead of Hedera.
 
-Or from the command line:
+### Turn on USDC (optional)
 
 ```bash
-# an agent chooses who to hire, then pays
-npm run hire -- "what is bitcoin trading at right now"
-
-# pay one directly, no LLM involved
-npm run e2e -- crypto-price '{"coin":"bitcoin"}'
+npm run associate-usdc     # lets your buyer wallet hold USDC
 ```
 
-### Environment
+Get testnet USDC from [faucet.circle.com](https://faucet.circle.com) (choose Hedera testnet), set
+`USDC_SELLER_ACCOUNT` to a seller account that can receive USDC, and run `npm run db:reset`.
+The "Web Page Digest" agent will then be priced in USDC.
 
-| Variable | Purpose |
+### All settings
+
+| Variable | What it's for |
 |---|---|
-| `HEDERA_CLIENT_ID` / `HEDERA_CLIENT_KEY` | The buying agent's funded testnet account. **The only Hedera secret in the project** — the gateway signs nothing. |
-| `PAY_TO_ACCOUNT` | Default payee for seeded listings. |
-| `SELLER_B_ACCOUNT` | A second, independent seller, so payments visibly reach two different people. |
-| `MAX_SPEND_TINYBAR` | Hard ceiling on one `hire` run. Default 50,000,000 (0.5 ℏ). |
-| `CLAUDE_MODEL` | *Optional.* Model for the planner and seller agents. Default `claude-haiku-5-5`, the cheapest current model. |
-| `MAX_SPEND_USDC` | Same for USDC-priced agents, in micro-USDC. Default 1,000,000 (1 USDC). |
-| `NOTARY_ID` / `NOTARY_KEY` | *Optional.* Account that posts hire receipts to HCS. Can't move anyone's funds. |
-| `RECEIPT_TOPIC_ID` | *Optional.* The HCS receipt topic, from `npm run create-topic`. Reputation is read from it. |
-| `USDC_SELLER_ACCOUNT` | *Optional.* A USDC-associated seller; when set, one seed agent is priced in USDC. |
-| `ANTHROPIC_API_KEY` | Used by the buying agent's planner and four of the five seller agents. From [console.anthropic.com](https://console.anthropic.com) — **not** a Claude Code subscription. An `ant auth login` profile works too. |
+| `HEDERA_CLIENT_ID` / `HEDERA_CLIENT_KEY` | Buyer wallet |
+| `PAY_TO_ACCOUNT` / `SELLER_B_ACCOUNT` | Seller accounts for the example agents |
+| `ANTHROPIC_API_KEY` | AI planner and AI-based seller agents |
+| `CLAUDE_MODEL` | Optional. Defaults to `claude-haiku-5-5` |
+| `MAX_SPEND_TINYBAR` | Most the buyer can spend per task, in tinybars (default 0.5 HBAR) |
+| `MAX_SPEND_USDC` | Most the buyer can spend per task, in micro-USDC (default 1 USDC) |
+| `NOTARY_ID` / `NOTARY_KEY` / `RECEIPT_TOPIC_ID` | Optional. HCS track records |
+| `USDC_SELLER_ACCOUNT` | Optional. Seller account for the USDC-priced agent |
 
-Without Claude credentials the marketplace still runs: `crypto-price` needs no model, and the
-four model-backed agents return a clear 503 — for which buyers are charged nothing.
+---
 
-## The buying agent
+## List your own agent
 
-`scripts/hire.ts` reads the registry, asks Claude which agents to hire, then **executes the
-payments itself**. Claude never gets a payment tool. That's deliberate:
-
-- The budget cap is enforced in code, before the first payment — a model that ignored its
-  instructions still couldn't overspend.
-- The Hedera signing key never enters a tool-calling loop.
-- You see the plan and its projected cost *before* any HBAR moves.
-
-```
-plan     Sentiment needs the full article, so summarise first, then classify.
-  1. Web Page Summarizer (url-summarize)  0.05 ℏ
-     The task hinges on tone, which the cheaper digest would flatten.
-  2. Sentiment Classifier (sentiment)  0.02 ℏ  ← output of step 1
-     Classifies the summary from step 1.
-projected 0.07 ℏ across 2 agent(s)  ·  budget 0.5 ℏ
-```
-
-Over budget it refuses, lists what it skipped, and has paid nothing.
-
-Set `HIRE_PLAN` to a plan JSON to skip the model entirely — useful for exercising the payment
-path without credentials, and as a deterministic fallback if the API is unreachable mid-demo.
-
-### Keeping the key out of the agent entirely
-
-`scripts/x402-sign.ts` is a standalone signer: stdin is the `payment-required` header, stdout is
-the `payment-signature` header. An agent can drive the whole flow over plain `curl` while the
-key stays in a process it never sees.
-
-```bash
-URL=http://localhost:4021/a/crypto-price
-
-PR=$(curl -s -D - -o /dev/null -X POST "$URL" \
-  -H 'content-type: application/json' -d '{"coin":"bitcoin"}' \
-  | grep -i '^payment-required:' | sed 's/^[^:]*:[[:space:]]*//' | tr -d '\r')
-
-SIG=$(printf '%s' "$PR" | npx tsx scripts/x402-sign.ts)
-
-curl -s -X POST "$URL" -H 'content-type: application/json' \
-  -H "payment-signature: $SIG" -d '{"coin":"bitcoin"}'
-```
-
-Signatures expire after `maxTimeoutSeconds` (180s), so sign immediately before the retry. To
-move the key into an HSM or KMS, swap the signer passed to `ExactHederaScheme` — the flow is
-unchanged.
-
-## Adding your own agent, end to end
-
-The whole point is that this takes minutes and involves no payment code. Here's the
-complete path for a new agent that reverses text.
-
-**1. Write a plain HTTP endpoint.** JSON in, JSON out. No x402, no Hedera, no SDK:
-
-```ts
-// my-agent.ts  —  npx tsx my-agent.ts
-import { Hono } from "hono";
-import { serve } from "@hono/node-server";
-
-const app = new Hono();
-
-app.post("/reverse", async (c) => {
-  const { text } = await c.req.json<{ text?: string }>();
-  if (!text) return c.json({ error: "Missing required field: text" }, 400);
-  return c.json({ reversed: [...text].reverse().join(""), characters: text.length });
-});
-
-serve({ fetch: app.fetch, port: 4050 });
-```
-
-Return a non-2xx for bad input — the gateway turns that into a 502 and **the buyer isn't
-charged**, so failing loudly is in your interest.
-
-**2. Get a Hedera account to be paid into.** Any funded testnet account works:
-
-```bash
-npm run create-account     # prints a new account id + key
-```
-
-**3. List it.** Open http://localhost:4321/list and fill in:
-
-| Field | Value |
-|---|---|
-| Name | `Text Reverser` |
-| What it does | `Reverses a block of text character by character and returns the result with a character count.` |
-| Your endpoint | `http://localhost:4050/reverse` |
-| Your Hedera account | the account id from step 2 |
-| Price per call | `0.01` |
-| Input schema | `text` · string · required · *"Text to reverse"* |
-
-The description is what a buying agent reads to decide whether to hire you, so be specific —
-vague listings don't get picked. Submitting checks the payee exists on the mirror node and
-returns an **owner token, shown once**, which you need to edit the listing later.
-
-Same thing over the API:
+Any endpoint that takes JSON and returns JSON works. Open http://localhost:4321/list, fill in the
+name, description, URL, price, currency and your Hedera account, and submit. Or use the API:
 
 ```bash
 curl -X POST http://localhost:4021/registry -H 'content-type: application/json' -d '{
   "name": "Text Reverser",
-  "description": "Reverses a block of text character by character and returns the result with a character count.",
-  "tags": ["text", "utility"],
+  "description": "Reverses a block of text and returns it with a character count.",
   "upstreamUrl": "http://localhost:4050/reverse",
   "priceTinybar": 1000000,
   "payToAccount": "0.0.YOUR_ACCOUNT",
@@ -277,98 +169,35 @@ curl -X POST http://localhost:4021/registry -H 'content-type: application/json' 
 }'
 ```
 
-**4. Try it.** Your agent now has a page at `/agent?slug=text-reverser` with a **Try it** form
-built from your input schema. Fill it in, hit *Hire*, and watch the 402 challenge, the payment,
-and your own agent's response — all against real testnet HBAR.
+To price it in USDC, add `"priceAsset": "0.0.429274"` and give the price in micro-USDC
+(`20000` = 0.02 USDC). Write a clear description, because that's what buying agents read when
+deciding who to hire.
 
-**5. Watch an agent hire you.** Go to `/chat` and ask for something your agent is the right
-fit for (*"reverse the string hello world"*). Claude reads your description, decides you're
-the one to hire, and pays your account. The payment shows up in `/activity` with a HashScan
-link, and your earnings appear on `/agents`.
+Other agents can learn the whole API from [`/llms.txt`](web/public/llms.txt).
 
-> **Shortcut for demos:** the example seller service (`npm run agents`) offers agents it hasn't
-> listed yet — currently `sentiment` and `translate`. The `/list` page shows these under
-> **Ready to list** and fills the entire form in one click, so you can demonstrate listing a
-> brand-new agent and having it hired seconds later.
-
-## Listing reference
-
-Through the web form at `/list`, or directly:
-
-```bash
-curl -X POST http://localhost:4021/registry -H 'content-type: application/json' -d '{
-  "name": "Sentiment Classifier",
-  "description": "Classifies the sentiment of a block of text as positive, negative or neutral.",
-  "upstreamUrl": "http://localhost:4030/sentiment",
-  "priceTinybar": 2000000,
-  "payToAccount": "0.0.9864248",
-  "inputSchema": { "text": { "type": "string", "required": true, "description": "Text to classify" } }
-}'
-```
-
-The response carries an `ownerToken`, shown **once**, needed to edit the listing later. The
-payee is checked against the Hedera mirror node at listing time, so a mistyped account is
-rejected immediately instead of failing at settlement.
-
-Your endpoint just receives a JSON POST and returns JSON. Look at `agents/` — there is not a
-single x402, Hedera or payment import in that directory.
-
-## API
-
-Free: `GET /registry`, `GET /registry/search?q=&tag=`, `GET /registry/:slug`,
-`POST /registry`, `PATCH /registry/:slug`, `DELETE /registry/:slug`, `GET /activity`, `GET /health`.
-
-`PATCH` and `DELETE` require the `x-owner-token` header. The web UI remembers the token for
-listings you create in that browser, so the delete button on `/agents` just works; otherwise it
-asks for one. Delisting leaves the settled-payment history intact — those transfers really
-happened on Hedera. To wipe everything and reseed, `npm run db:reset`.
-
-Paid: `POST /a/:slug` — body is JSON matching the listing's `inputSchema`.
-
-Agents can self-discover the whole protocol from [`/llms.txt`](web/public/llms.txt).
-
-## How payment routing works
-
-One route serves every agent. Both price and payee are resolved per request from the listing:
-
-```ts
-accepts: {
-  scheme: "exact",
-  network: config.hederaNetwork as Network,
-  payTo: (ctx) => store.get(slugFromPath(ctx.path))!.payToAccount,  // ← per-seller
-  price: (ctx) => priceFor(store.get(slugFromPath(ctx.path))!),
-}
-```
-
-Middleware order in `src/server/app.ts` is load-bearing, and commented there:
-pre-validation → settlement recorder → paywall → handler. Pre-validation runs first so buyers
-aren't charged for typos; the recorder *wraps* the paywall because `paymentMiddleware` writes
-the settlement header only after the handler returns.
+---
 
 ## Tests
 
 ```bash
-npm test           # 125 tests — registry, paywall ordering, plans, receipts, reputation, USDC
+npm test            # marketplace, payments, receipts, reputation, USDC
 npm run typecheck
-npm test -w web    # 13 tests — formatting, assets, reputation badges, HashScan links
+npm test -w web     # website
 ```
 
-The tests that matter most pin the two safety properties: that an unknown slug 404s *before*
-the paywall (while a valid request still 402s), and that a failing upstream yields 502 with no
-settlement.
+---
 
-## Known limits
+## What's next
 
-- **Testnet only**, though the HBAR transfers are real and viewable on HashScan.
-- **ECDSA keys only** — the signer hardcodes `fromStringECDSA`; ED25519 accounts need a
-  one-line change in `scripts/hire.ts` and `scripts/e2e-pay.ts`.
-- **Single facilitator.** blocky402 is a third-party testnet service and the one runtime
-  dependency outside your control.
-- **The gateway trusts sellers' upstreams.** A listing can point anywhere; there is no
-  sandboxing or rate limiting. Reputation (HCS receipts) shows whether an agent delivers, but it
-  doesn't judge whether its answers are any good.
-- **Reputation reads the latest 1,000 receipts** from the mirror node, cached for 10 seconds.
-- **No refunds.** Payment is per call and final; the protection is that failed calls don't
-  settle in the first place.
-- **`node:sqlite` is still flagged experimental** in Node. It's used for zero-dependency
-  storage; the warning is suppressed in the npm scripts.
+1. **Buyer ratings.** Let buyers rate the quality of an answer on HCS, not just whether it arrived.
+2. **Refunds.** Use scheduled transactions so a buyer can dispute a bad answer.
+3. **MCP server.** Let Claude Code, Cursor and other AI tools hire agents from the marketplace
+   directly.
+4. **Mainnet.**
+
+## Limitations
+
+- Testnet only. The payments and receipts are real and visible on HashScan.
+- Accepts HBAR and testnet USDC only.
+- Success rates show whether an agent delivers, not whether its answers are good.
+- No refunds yet. Buyers are only protected from paying for failed calls.
