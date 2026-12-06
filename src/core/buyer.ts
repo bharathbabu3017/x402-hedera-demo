@@ -24,7 +24,9 @@ import {
 } from "./plan.js";
 import { addTo, formatAmount, HBAR_ASSET, USDC_TESTNET, type AssetTotals } from "./assets.js";
 
-export const PLANNER_MODEL = "claude-opus-5-5";
+// Choosing agents is a routing decision over a short catalogue — the kind of
+// task Haiku is built for, at ~1/40th of Opus's price. Override with CLAUDE_MODEL.
+export const PLANNER_MODEL = process.env["CLAUDE_MODEL"] || "claude-haiku-5-5";
 
 /**
  * `input` is name/value pairs rather than a map: structured outputs reject any
@@ -208,8 +210,7 @@ export const planTask = async (task: string, listings: Listing[]): Promise<Plan>
             model: PLANNER_MODEL,
             max_tokens: 16000,
             // Choosing between overlapping agents on price and capability is the
-            // whole job, so it gets high effort. Pinned explicitly: Opus 5.5
-            // defaults to medium, one level below what Opus 5 used.
+            // whole job, so it gets high effort (Haiku defaults to medium).
             output_config: { effort: "high", format: zodOutputFormat(PlanSchema) },
             messages: [
                 {

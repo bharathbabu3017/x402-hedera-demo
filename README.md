@@ -159,6 +159,7 @@ npm run e2e -- crypto-price '{"coin":"bitcoin"}'
 | `PAY_TO_ACCOUNT` | Default payee for seeded listings. |
 | `SELLER_B_ACCOUNT` | A second, independent seller, so payments visibly reach two different people. |
 | `MAX_SPEND_TINYBAR` | Hard ceiling on one `hire` run. Default 50,000,000 (0.5 ℏ). |
+| `CLAUDE_MODEL` | *Optional.* Model for the planner and seller agents. Default `claude-haiku-5-5`, the cheapest current model. |
 | `MAX_SPEND_USDC` | Same for USDC-priced agents, in micro-USDC. Default 1,000,000 (1 USDC). |
 | `NOTARY_ID` / `NOTARY_KEY` | *Optional.* Account that posts hire receipts to HCS. Can't move anyone's funds. |
 | `RECEIPT_TOPIC_ID` | *Optional.* The HCS receipt topic, from `npm run create-topic`. Reputation is read from it. |

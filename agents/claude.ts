@@ -6,7 +6,9 @@ import Anthropic from "@anthropic-ai/sdk";
  * point: monetising an endpoint should not require protocol knowledge.
  */
 
-export const MODEL = "claude-opus-5-5";
+// Haiku is built for exactly this kind of short classification/extraction
+// work, at a fraction of Opus's price. Override with CLAUDE_MODEL.
+export const MODEL = process.env["CLAUDE_MODEL"] || "claude-haiku-5-5";
 
 let client: Anthropic | undefined;
 
@@ -39,7 +41,7 @@ export const ask = async (
         model: MODEL,
         max_tokens: maxTokens,
         // These are small, scoped tasks — low effort keeps them snappy without
-        // trying to disable thinking, which Opus 5.5 rejects outright.
+        // trying to disable thinking, which current models reject outright.
         output_config: { effort },
         messages: [{ role: "user", content: prompt }],
     });
