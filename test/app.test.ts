@@ -334,6 +334,16 @@ describe("settlement recorder", () => {
 });
 
 describe("activity feed", () => {
+    it("falls back to the default limit for a junk or negative value", async () => {
+        store.insert(draftToListing(draft), newOwnerToken());
+        store.recordCall({ slug: "sentiment", tinybar: 1, txId: "0.0.1@1.1", payer: "0.0.9" });
+        for (const limit of ["abc", "-5", "0"]) {
+            const res = await app.request(`/activity?limit=${limit}`);
+            expect(res.status).toBe(200);
+            expect((await json<Activity>(res)).calls).toHaveLength(1);
+        }
+    });
+
     it("links every settled call to its proof on HashScan", async () => {
         store.insert(draftToListing(draft), newOwnerToken());
         store.recordCall({

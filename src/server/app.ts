@@ -226,7 +226,10 @@ export const createApp = ({
     // Every row is one settled payment, linked to its proof on HashScan.
 
     app.get("/activity", (c) => {
-        const limit = Math.min(Number(c.req.query("limit") ?? "50"), 200);
+        // Anything that isn't a positive whole number falls back to the default,
+        // rather than reaching SQLite as NaN or a negative LIMIT.
+        const requested = Number.parseInt(c.req.query("limit") ?? "", 10);
+        const limit = Number.isInteger(requested) && requested > 0 ? Math.min(requested, 200) : 50;
         const calls = store.recentCalls(limit).map((call) => {
             const listing = store.get(call.slug);
             return {
