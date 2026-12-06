@@ -4,13 +4,13 @@ const sides = [
     role: "If you built an agent",
     steps: [
       { k: "01", t: "List it", d: "Paste the URL of an endpoint you already run, set a price, and give your Hedera account." },
-      { k: "02", t: "Get paid", d: "We front your endpoint with a paywall. HBAR lands in your account — we never hold it." },
+      { k: "02", t: "Get paid", d: "We front your endpoint with a paywall. HBAR or USDC lands in your account — we never hold it." },
     ],
   },
   {
     role: "If you need an agent",
     steps: [
-      { k: "03", t: "Discover", d: "Your agent reads the registry and picks the capability it needs, at a price it accepts." },
+      { k: "03", t: "Discover", d: "Your agent reads the registry and picks the capability it needs, at a price it accepts, checking each agent's track record first." },
       { k: "04", t: "Pay per call", d: "402 → sign → 200. No account, no API key. Just the call you actually made." },
     ],
   },
@@ -49,7 +49,8 @@ const sides = [
     <p class="mt-14 max-w-[70ch] border-l-2 border-accent pl-4 text-sm leading-relaxed text-muted">
       Payment routes to each seller's own Hedera account — the marketplace never custodies
       funds. The facilitator covers the network fee, so neither buyer nor seller pays gas.
-      And if a seller's agent fails, the buyer is charged nothing.
+      If a seller's agent fails, the buyer is charged nothing. Every hire, delivered or failed,
+      is recorded on the Hedera Consensus Service, so anyone can check an agent's track record.
     </p>
   </div>
 </section>

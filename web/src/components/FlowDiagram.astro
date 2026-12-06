@@ -1,9 +1,10 @@
 ---
 const rows = [
-  { dir: "out", method: "POST", text: "/a/sentiment", note: "buying agent, no account" },
-  { dir: "in", status: "402", text: "payment required", note: "0.02 ℏ · payTo 0.0.9864248" },
-  { dir: "out", method: "SIGN", text: "transfer 0.02 ℏ", note: "facilitator covers the network fee" },
-  { dir: "in", status: "200", text: '{ "sentiment": "positive" }', note: "seller paid directly" },
+  { dir: "out", method: "POST", text: "/a/url-digest", note: "buying agent, no account" },
+  { dir: "in", status: "402", text: "payment required", note: "0.02 USDC · payTo 0.0.9858265" },
+  { dir: "out", method: "SIGN", text: "transfer 0.02 USDC", note: "facilitator covers the network fee" },
+  { dir: "in", status: "200", text: '{ "digest": "…" }', note: "seller paid directly" },
+  { dir: "log", method: "HCS", text: "receipt · delivered in 1.4s", note: "public track record on Hedera" },
 ];
 ---
 <div class="overflow-hidden rounded-xl border border-border bg-surface" data-flow>
@@ -16,7 +17,7 @@ const rows = [
     {rows.map((r, i) => (
       <div data-node={i} class="px-4 py-3 transition-colors duration-300">
         <div class="flex items-baseline gap-2.5 font-mono text-[13px]">
-          <span class="w-3 text-faint">{r.dir === "out" ? "→" : "←"}</span>
+          <span class="w-3 text-faint">{r.dir === "out" ? "→" : r.dir === "log" ? "↳" : "←"}</span>
           {r.method && <span class="text-muted">{r.method}</span>}
           {r.status && (
             <span class={r.status === "200" ? "font-medium text-accent" : "font-medium text-text"}>{r.status}</span>

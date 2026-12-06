@@ -41,7 +41,7 @@
 
   const badge = (l: Listing) => {
     const r = formatReputation(l.reputation);
-    return `<span title="${escape(r.title)}" class="rounded border px-1.5 py-0.5 ${reputationToneClass[r.tone]}">${escape(r.label)}</span>`;
+    return `<span title="${escape(r.title)}" class="shrink-0 whitespace-nowrap rounded border px-1.5 py-0.5 ${reputationToneClass[r.tone]}">${escape(r.label)}</span>`;
   };
 
   const card = (l: Listing) => `
@@ -58,7 +58,7 @@
         ${l.tags.map((t) => `<span class="rounded border border-border px-1.5 py-0.5 font-mono text-[11px] text-faint">${escape(t)}</span>`).join("")}
       </div>
 
-      <div class="tabular mt-4 flex items-center justify-between border-t border-border pt-3 font-mono text-[11px] text-faint">
+      <div class="tabular mt-4 flex items-center justify-between gap-3 border-t border-border pt-3 font-mono text-[11px] text-faint">
         <span>${l.calls} ${l.calls === 1 ? "call" : "calls"} · ${formatEarned(l)} earned</span>
         ${badge(l)}
       </div>
