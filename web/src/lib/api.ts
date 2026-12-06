@@ -21,20 +21,27 @@ export interface Listing {
   description: string;
   tags: string[];
   upstreamUrl: string;
+  /** In the smallest unit of `priceAsset` (tinybars for HBAR, micro-USDC for USDC). */
   priceTinybar: number;
+  /** `0.0.0` for HBAR or an HTS token id. Absent from older gateways. */
+  priceAsset?: string;
   payToAccount: string;
   inputSchema: Record<string, InputField>;
   outputExample: unknown;
   createdAt: string;
   calls: number;
   earnedTinybar: number;
+  /** Earnings per asset id. Absent from older gateways. */
+  earned?: Record<string, number>;
   reputation?: Reputation;
 }
 
 export interface PaidCall {
   id: number;
   slug: string;
+  /** Settled amount in the smallest unit of `asset`. */
   tinybar: number;
+  asset?: string;
   txId: string;
   payer: string;
   createdAt: string;
@@ -108,6 +115,9 @@ export interface Wallet {
   accountUrl: string;
   balanceTinybar: number | null;
   budgetTinybar: number;
+  /** null when the wallet isn't associated with USDC. */
+  balanceUsdc?: number | null;
+  budgetUsdc?: number;
   network: string;
   gatewayUrl: string;
 }
@@ -127,15 +137,33 @@ export type BuyerEvent =
       plan: { reasoning: string; steps: PlanStep[] };
       projectedTinybar: number;
       budgetTinybar: number;
+      projected?: Record<string, number>;
+      budget?: Record<string, number>;
     }
-  | { type: "refused"; projectedTinybar: number; budgetTinybar: number; skipped: string[] }
-  | { type: "step-start"; index: number; slug: string; name: string; priceTinybar: number }
+  | {
+      type: "refused";
+      projectedTinybar: number;
+      budgetTinybar: number;
+      projected?: Record<string, number>;
+      budget?: Record<string, number>;
+      overAssets?: string[];
+      skipped: string[];
+    }
+  | {
+      type: "step-start";
+      index: number;
+      slug: string;
+      name: string;
+      priceTinybar: number;
+      priceAsset?: string;
+    }
   | { type: "step-402"; index: number; slug: string; challenge: unknown }
   | {
       type: "step-paid";
       index: number;
       slug: string;
       priceTinybar: number;
+      priceAsset?: string;
       payTo: string;
       txId: string;
       txUrl: string;
@@ -143,7 +171,7 @@ export type BuyerEvent =
     }
   | { type: "step-result"; index: number; slug: string; result: unknown }
   | { type: "step-failed"; index: number; slug: string; message: string; charged: false }
-  | { type: "done"; spentTinybar: number; result: unknown }
+  | { type: "done"; spentTinybar: number; spent?: Record<string, number>; result: unknown }
   | { type: "error"; message: string }
   | { type: "close" };
 

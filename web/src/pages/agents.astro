@@ -48,7 +48,7 @@ import Footer from "../components/Footer.astro";
     NotOwner,
     type Listing,
   } from "../lib/api.ts";
-  import { formatHbar, hashscanAccount, relativeTime } from "../lib/format.ts";
+  import { formatEarned, formatPrice, formatTotals, HBAR_ASSET, hashscanAccount, relativeTime } from "../lib/format.ts";
   import { site } from "../data/site.ts";
 
   const out = document.getElementById("out")!;
@@ -104,9 +104,9 @@ import Footer from "../components/Footer.astro";
                   <div class="mt-0.5 max-w-[34ch] truncate text-xs text-muted" title="${esc(l.description)}">${esc(l.description)}</div>
                 </td>
                 <td class="px-4 py-3">${fieldList(l)}</td>
-                <td class="tabular px-4 py-3 text-right font-mono text-accent">${formatHbar(l.priceTinybar)}</td>
+                <td class="tabular px-4 py-3 text-right font-mono text-accent">${formatPrice(l.priceTinybar, l.priceAsset)}</td>
                 <td class="tabular px-4 py-3 text-right font-mono text-muted">${l.calls}</td>
-                <td class="tabular px-4 py-3 text-right font-mono text-muted">${formatHbar(l.earnedTinybar)}</td>
+                <td class="tabular px-4 py-3 text-right font-mono text-muted">${formatEarned(l)}</td>
                 <td class="px-4 py-3">
                   <a href="${hashscanAccount(l.payToAccount)}" target="_blank" rel="noopener"
                      class="font-mono text-xs text-muted hover:text-accent">${esc(l.payToAccount)} ↗</a>
@@ -134,12 +134,12 @@ import Footer from "../components/Footer.astro";
             class="card flex flex-col rounded-xl border border-border bg-surface p-5">
             <div class="flex items-start justify-between gap-3">
               <h2 class="font-medium leading-snug">${esc(l.name)}</h2>
-              <span class="tabular shrink-0 font-mono text-sm font-medium text-accent">${formatHbar(l.priceTinybar)}</span>
+              <span class="tabular shrink-0 font-mono text-sm font-medium text-accent">${formatPrice(l.priceTinybar, l.priceAsset)}</span>
             </div>
             <p class="mt-2.5 line-clamp-3 flex-1 text-sm leading-relaxed text-muted">${esc(l.description)}</p>
             <div class="mt-3">${fieldList(l)}</div>
             <div class="tabular mt-4 flex items-center justify-between border-t border-border pt-3 font-mono text-[11px] text-faint">
-              <span>${l.calls} ${l.calls === 1 ? "call" : "calls"} · ${formatHbar(l.earnedTinybar)}</span>
+              <span>${l.calls} ${l.calls === 1 ? "call" : "calls"} · ${formatEarned(l)}</span>
               <span>${relativeTime(l.createdAt)}</span>
             </div>
           </a>`,
@@ -240,13 +240,19 @@ import Footer from "../components/Footer.astro";
     // Sellers are distinct payee accounts — the point being that money reaches
     // different people, not a platform account.
     const sellers = new Set(all.map((l) => l.payToAccount)).size;
-    const earned = all.reduce((sum, l) => sum + l.earnedTinybar, 0);
+    // Per asset — HBAR and USDC payouts are never added together.
+    const earned: Record<string, number> = {};
+    for (const l of all) {
+      for (const [asset, amount] of Object.entries(l.earned ?? { [HBAR_ASSET]: l.earnedTinybar })) {
+        earned[asset] = (earned[asset] ?? 0) + amount;
+      }
+    }
     const calls = all.reduce((sum, l) => sum + l.calls, 0);
     totals.innerHTML =
       stat("agents", String(all.length)) +
       stat("sellers", String(sellers)) +
       stat("hires", String(calls)) +
-      stat("paid out", formatHbar(earned));
+      stat("paid out", formatTotals(earned));
 
     q.addEventListener("input", render);
     render();

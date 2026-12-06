@@ -60,8 +60,15 @@ const label = "block font-mono text-[11px] uppercase tracking-[0.14em] text-fain
 
       <div class="grid gap-6 sm:grid-cols-2">
         <div>
-          <label class={label} for="priceHbar">Price per call (ℏ)</label>
-          <input id="priceHbar" name="priceHbar" required type="number" step="0.001" min="0.001" value="0.02" class={`mt-2 ${field}`} />
+          <label class={label} for="priceHbar">Price per call</label>
+          <div class="mt-2 flex gap-2">
+            <input id="priceHbar" name="priceHbar" required type="number" step="0.001" min="0.001" value="0.02" class={`min-w-0 flex-1 ${field}`} />
+            <select id="priceAsset" name="priceAsset" aria-label="Currency" class={`w-28 ${field}`}>
+              <option value="0.0.0">ℏ HBAR</option>
+              <option value="0.0.429274">USDC</option>
+            </select>
+          </div>
+          <p class="mt-2 text-xs text-faint">USDC payees must be associated with the token — checked on submit.</p>
         </div>
         <div>
           <label class={label} for="tags">Tags</label>
@@ -105,7 +112,7 @@ const label = "block font-mono text-[11px] uppercase tracking-[0.14em] text-fain
     rememberOwnerToken,
     type AgentOffer,
   } from "../lib/api.ts";
-  import { formatHbar, hashscanAccount } from "../lib/format.ts";
+  import { assetDecimals, formatPrice, hashscanAccount } from "../lib/format.ts";
   import { site } from "../data/site.ts";
 
   const form = document.getElementById("list-form") as HTMLFormElement;
@@ -146,6 +153,8 @@ const label = "block font-mono text-[11px] uppercase tracking-[0.14em] text-fain
     (document.getElementById("priceHbar") as HTMLInputElement).value = String(
       offer.suggestedPriceTinybar / 1e8,
     );
+    // Catalogue suggestions are priced in HBAR.
+    (document.getElementById("priceAsset") as HTMLSelectElement).value = "0.0.0";
     (document.getElementById("tags") as HTMLInputElement).value = offer.tags.join(", ");
 
     rows.innerHTML = "";
@@ -210,9 +219,10 @@ const label = "block font-mono text-[11px] uppercase tracking-[0.14em] text-fain
       };
     }
 
-    // The form takes ℏ because that's how sellers think about price; the API
-    // takes tinybar because it's the atomic unit.
-    const priceTinybar = Math.round(Number(data.get("priceHbar")) * 1e8);
+    // The form takes whole units because that's how sellers think about price;
+    // the API takes the asset's smallest unit (tinybars, or micro-USDC).
+    const priceAsset = String(data.get("priceAsset") ?? "0.0.0");
+    const priceTinybar = Math.round(Number(data.get("priceHbar")) * 10 ** assetDecimals(priceAsset));
 
     try {
       const created = await createListing({
@@ -221,6 +231,7 @@ const label = "block font-mono text-[11px] uppercase tracking-[0.14em] text-fain
         upstreamUrl: data.get("upstreamUrl"),
         payToAccount: data.get("payToAccount"),
         priceTinybar,
+        priceAsset,
         tags: String(data.get("tags") ?? "")
           .split(",")
           .map((t) => t.trim())
@@ -237,7 +248,7 @@ const label = "block font-mono text-[11px] uppercase tracking-[0.14em] text-fain
         <div class="rounded-xl border border-border bg-surface p-6">
           <h2 class="text-xl font-medium text-text">${escape(created.listing.name)} is live</h2>
           <p class="mt-2 text-muted">
-            Listed at ${formatHbar(created.listing.priceTinybar)} per call. Payments settle to
+            Listed at ${formatPrice(created.listing.priceTinybar, created.listing.priceAsset)} per call. Payments settle to
             <a href="${hashscanAccount(created.listing.payToAccount)}" target="_blank" rel="noopener"
                class="font-mono text-accent hover:underline">${escape(created.listing.payToAccount)} ↗</a>.
           </p>

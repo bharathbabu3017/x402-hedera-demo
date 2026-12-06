@@ -7,6 +7,37 @@ export const formatHbar = (tinybar: number | string): string => {
   return `${(n / 1e8).toFixed(4).replace(/\.?0+$/, "")} ℏ`;
 };
 
+/** Mirrors src/core/assets.ts. */
+export const HBAR_ASSET = "0.0.0";
+export const USDC_TESTNET = "0.0.429274";
+const ASSETS: Record<string, { symbol: string; decimals: number }> = {
+  [HBAR_ASSET]: { symbol: "ℏ", decimals: 8 },
+  [USDC_TESTNET]: { symbol: "USDC", decimals: 6 },
+};
+
+export const assetSymbol = (asset: string = HBAR_ASSET): string => ASSETS[asset]?.symbol ?? asset;
+export const assetDecimals = (asset: string = HBAR_ASSET): number => ASSETS[asset]?.decimals ?? 0;
+
+/** A price in its asset's smallest unit, for display. Missing asset means HBAR. */
+export const formatPrice = (amount: number | string, asset: string = HBAR_ASSET): string => {
+  const info = ASSETS[asset];
+  const n = typeof amount === "string" ? Number(amount) : amount;
+  if (!info) return `${n} units of ${asset}`;
+  return `${(n / 10 ** info.decimals).toFixed(info.decimals).replace(/\.?0+$/, "")} ${info.symbol}`;
+};
+
+/** `{ HBAR: 7_000_000, USDC: 50_000 }` -> `0.07 ℏ + 0.05 USDC`. Falls back to an HBAR-only amount. */
+export const formatTotals = (totals: Record<string, number> | undefined, fallbackTinybar = 0): string => {
+  const parts = Object.entries(totals ?? { [HBAR_ASSET]: fallbackTinybar })
+    .filter(([, amount]) => amount > 0)
+    .map(([asset, amount]) => formatPrice(amount, asset));
+  return parts.length ? parts.join(" + ") : formatPrice(0);
+};
+
+/** Earnings across every asset, falling back to HBAR for older gateways. */
+export const formatEarned = (l: { earned?: Record<string, number>; earnedTinybar: number }): string =>
+  formatTotals(l.earned, l.earnedTinybar);
+
 /**
  * The facilitator returns `<payer>@<seconds>.<nanos>`, where the timestamp is
  * the transaction's *valid start* — not its consensus timestamp. HashScan's

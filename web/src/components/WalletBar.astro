@@ -35,7 +35,7 @@ const { compact = false } = Astro.props;
 
 <script>
   import { getWallet } from "../lib/api.ts";
-  import { formatHbar } from "../lib/format.ts";
+  import { formatHbar, formatPrice, USDC_TESTNET } from "../lib/format.ts";
 
   const refresh = async () => {
     const account = document.querySelector<HTMLAnchorElement>("[data-wallet-account]");
@@ -50,9 +50,16 @@ const { compact = false } = Astro.props;
       account.href = wallet.accountUrl;
       account.className = "block font-mono text-sm text-accent hover:underline";
       dot.className = "size-1.5 rounded-full bg-accent";
-      balance.textContent =
-        wallet.balanceTinybar === null ? "unavailable" : formatHbar(wallet.balanceTinybar);
-      budget.textContent = formatHbar(wallet.budgetTinybar);
+      const hbar = wallet.balanceTinybar === null ? "unavailable" : formatHbar(wallet.balanceTinybar);
+      // USDC shows only once the wallet is associated with it.
+      const usdc =
+        wallet.balanceUsdc === undefined || wallet.balanceUsdc === null
+          ? ""
+          : ` · ${formatPrice(wallet.balanceUsdc, USDC_TESTNET)}`;
+      balance.textContent = hbar + usdc;
+      budget.textContent =
+        formatHbar(wallet.budgetTinybar) +
+        (wallet.budgetUsdc ? ` · ${formatPrice(wallet.budgetUsdc, USDC_TESTNET)}` : "");
     } catch {
       account.textContent = "buying agent offline";
       account.className = "block font-mono text-sm text-muted";

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatHbar, formatReputation, hashscanTx, hashscanAccount, relativeTime } from "../src/lib/format.js";
+import { formatEarned, formatHbar, formatPrice, formatReputation, formatTotals, hashscanTx, hashscanAccount, relativeTime } from "../src/lib/format.js";
 
 describe("formatHbar", () => {
   it("converts listing prices", () => {
@@ -81,5 +81,18 @@ describe("formatReputation", () => {
     expect(
       formatReputation({ source: "local", attempts: 4, delivered: 1, successRate: 0.25, avgLatencyMs: null }).tone,
     ).toBe("bad");
+  });
+});
+
+describe("asset formatting", () => {
+  it("formats HBAR and USDC prices", () => {
+    expect(formatPrice(5_000_000)).toBe("0.05 ℏ");
+    expect(formatPrice(20_000, "0.0.429274")).toBe("0.02 USDC");
+  });
+
+  it("sums per asset and falls back for older gateways", () => {
+    expect(formatTotals({ "0.0.0": 7_000_000, "0.0.429274": 50_000 })).toBe("0.07 ℏ + 0.05 USDC");
+    expect(formatTotals(undefined, 2_000_000)).toBe("0.02 ℏ");
+    expect(formatEarned({ earnedTinybar: 0, earned: {} })).toBe("0 ℏ");
   });
 });

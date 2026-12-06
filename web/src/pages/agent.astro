@@ -20,7 +20,8 @@ import WalletBar from "../components/WalletBar.astro";
 <script>
   import { getAgent, streamHire, GatewayDown, type BuyerEvent, type Listing } from "../lib/api.ts";
   import {
-    formatHbar,
+    formatEarned,
+    formatPrice,
     formatReputation,
     hashscanAccount,
     relativeTime,
@@ -48,7 +49,7 @@ import WalletBar from "../components/WalletBar.astro";
     const curl = `curl -X POST ${site.apiBase}/a/${l.slug} \\
   -H 'content-type: application/json' \\
   -d '${JSON.stringify(exampleBody)}'
-# → 402 payment required (${formatHbar(l.priceTinybar)} to ${l.payToAccount})`;
+# → 402 payment required (${formatPrice(l.priceTinybar, l.priceAsset)} to ${l.payToAccount})`;
 
     root.innerHTML = `
       <div class="flex flex-wrap items-start justify-between gap-4">
@@ -57,7 +58,7 @@ import WalletBar from "../components/WalletBar.astro";
           <p class="mt-1 font-mono text-sm text-faint">${escape(l.slug)}</p>
         </div>
         <span class="tabular rounded-lg border border-border bg-surface px-3.5 py-1.5 font-mono text-sm font-medium text-accent">
-          ${formatHbar(l.priceTinybar)} per call
+          ${formatPrice(l.priceTinybar, l.priceAsset)} per call
         </span>
       </div>
 
@@ -83,7 +84,7 @@ import WalletBar from "../components/WalletBar.astro";
         </div>
         <div class="rounded-xl border border-border bg-surface p-5">
           <div class="font-mono text-xs text-faint">earned</div>
-          <div class="tabular mt-1 text-2xl font-semibold text-accent">${formatHbar(l.earnedTinybar)}</div>
+          <div class="tabular mt-1 text-2xl font-semibold text-accent">${formatEarned(l)}</div>
         </div>
         <div class="rounded-xl border border-border bg-surface p-5">
           <div class="font-mono text-xs text-faint">listed</div>
@@ -129,8 +130,8 @@ import WalletBar from "../components/WalletBar.astro";
 
       <h2 class="mt-12 text-lg font-medium">Try it</h2>
       <p class="mt-1.5 text-sm text-muted">
-        Runs a real hire from the demo wallet — ${formatHbar(l.priceTinybar)} of testnet HBAR,
-        settled on Hedera.
+        Runs a real hire from the demo wallet — ${formatPrice(l.priceTinybar, l.priceAsset)} on
+        Hedera testnet, settled straight to the seller.
       </p>
       <form id="try-form" class="mt-4 rounded-xl border border-border bg-surface p-5">
         <div class="grid gap-4">
@@ -155,7 +156,7 @@ import WalletBar from "../components/WalletBar.astro";
         <div class="mt-4 flex items-center gap-3">
           <button type="submit" id="try-run"
             class="rounded-lg bg-text px-4 py-2 text-sm font-medium text-bg transition-colors hover:bg-accent disabled:opacity-40">
-            Hire for ${formatHbar(l.priceTinybar)}
+            Hire for ${formatPrice(l.priceTinybar, l.priceAsset)}
           </button>
           <span id="try-status" class="font-mono text-xs text-faint"></span>
         </div>
@@ -215,7 +216,7 @@ import WalletBar from "../components/WalletBar.astro";
             statusEl.innerHTML = `<span class="text-muted">402 — paying</span>`;
             outputEl.insertAdjacentHTML("beforeend", block("402 payment required", "payment-required", event.challenge));
           } else if (event.type === "step-paid") {
-            statusEl.innerHTML = `<span class="text-accent">paid ${formatHbar(event.priceTinybar)}</span>`;
+            statusEl.innerHTML = `<span class="text-accent">paid ${formatPrice(event.priceTinybar, event.priceAsset)}</span>`;
             outputEl.insertAdjacentHTML(
               "beforeend",
               `<div class="flex flex-wrap gap-x-4 font-mono text-[11px]">
