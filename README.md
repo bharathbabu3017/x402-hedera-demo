@@ -11,6 +11,75 @@ POST /a/crypto-price   →  402 → sign → 200
    proof   https://hashscan.io/testnet/transaction/1785547534.923072773
 ```
 
+## New for the Hedera hackathon (Continuity Track)
+
+This project existed before the hackathon: an x402 marketplace paying sellers in HBAR. Everything
+up to the git tag **`pre-hackathon`** (commit `1c64072`) is the original build. The work done
+during the event is every commit after it:
+[`pre-hackathon...main`](https://github.com/bharathbabu3017/x402-hedera-demo/compare/pre-hackathon...main).
+
+| | Before (`pre-hackathon`) | New |
+|---|---|---|
+| **Hedera services** | HBAR transfers (via x402), mirror node reads | + **Hedera Consensus Service** (hire receipts), + **Hedera Token Service** (USDC pricing) |
+| **Trust in sellers** | None. README listed "no reputation system" | Every paid hire writes a receipt to an HCS topic. Reputation is recomputed from the topic via the mirror node, so anyone can verify it |
+| **Buying agent** | Chose agents on description and price | Also weighs each agent's on-ledger delivery record |
+| **Pricing** | HBAR only | HBAR **or** testnet USDC (HTS `0.0.429274`), per listing, with separate budgets |
+| **Buyer safety** | Budget checked against registry prices | Also refuses to sign a 402 challenge that asks for more than the listed price, a different payee or a different asset |
+| **Ledger** | Successful payments only, at the listing's current price | Every attempt (delivered or not), with the amount and asset actually settled |
+
+### Hire receipts on HCS → verifiable reputation
+
+```
+buyer ──x402──▶ gateway ──▶ seller agent
+                   │  delivered? latency? settled tx?
+                   ▼
+          HCS topic (submit key = notary)  ──mirror node──▶  reputation in /registry
+```
+
+- One JSON receipt per hire that reached a seller: `{v, slug, ok, upstreamStatus, latencyMs,
+  amount, asset, payTo, txId?}`. A failed hire records `amount: "0"`, since the buyer wasn't
+  charged.
+- Receipts are only produced **behind a verified payment**, and only the notary key can submit
+  to the topic. Free requests can't manufacture good or bad reviews.
+- The notary key can post to that topic and pay its own message fees, nothing else. The gateway
+  still holds **no key that can move buyer or seller funds**.
+- `GET /registry` attaches `reputation` (success rate, mean latency) to each listing, read from
+  the mirror node (`/api/v1/topics/{id}/messages`). The web UI shows it as a badge with a "verify
+  on HCS" link, and the buying agent's planner is told to prefer agents that deliver.
+- No topic configured? Reputation falls back to the gateway's local log, so a fresh checkout
+  still works.
+
+```bash
+npm run create-account      # → NOTARY_ID / NOTARY_KEY in .env
+npm run create-topic        # → RECEIPT_TOPIC_ID in .env
+```
+
+### USDC pricing on HTS
+
+- A listing sets `priceAsset: "0.0.429274"` (or picks USDC in the `/list` form). The paywall
+  prices that agent's 402 challenge in USDC; the x402 route itself is unchanged.
+- The payee must be able to receive the token. That is checked on the mirror node when the
+  listing is created or edited, not discovered when a buyer's payment fails.
+- HBAR and USDC are budgeted (`MAX_SPEND_TINYBAR`, `MAX_SPEND_USDC`), tracked and displayed
+  separately. They are never summed together.
+
+```bash
+npm run create-account -- --usdc   # a seller account associated with USDC → USDC_SELLER_ACCOUNT
+npm run associate-usdc             # associate the buyer wallet, then fund it at faucet.circle.com
+npm run db:reset                   # reseed so url-digest is priced in USDC
+```
+
+### Roadmap
+
+1. **Buyer-signed ratings on HCS.** Let the paying buyer post a quality rating alongside the
+   gateway's delivery receipt, checked against the payment transaction so only real customers
+   can rate.
+2. **Escrow for refunds.** Use scheduled transactions so a buyer can dispute a delivered but
+   wrong answer.
+3. **MCP server.** Expose `search_agents` / `hire_agent` so Claude Code, Cursor and other MCP
+   clients can hire marketplace agents directly.
+4. **Hedera mainnet**, with a production facilitator and the mainnet USDC token.
+
 ## Why this isn't just an API directory
 
 A directory like RapidAPI is a *human* marketplace: a person signs up, gets a key, adds a card,
@@ -90,6 +159,10 @@ npm run e2e -- crypto-price '{"coin":"bitcoin"}'
 | `PAY_TO_ACCOUNT` | Default payee for seeded listings. |
 | `SELLER_B_ACCOUNT` | A second, independent seller, so payments visibly reach two different people. |
 | `MAX_SPEND_TINYBAR` | Hard ceiling on one `hire` run. Default 50,000,000 (0.5 ℏ). |
+| `MAX_SPEND_USDC` | Same for USDC-priced agents, in micro-USDC. Default 1,000,000 (1 USDC). |
+| `NOTARY_ID` / `NOTARY_KEY` | *Optional.* Account that posts hire receipts to HCS. Can't move anyone's funds. |
+| `RECEIPT_TOPIC_ID` | *Optional.* The HCS receipt topic, from `npm run create-topic`. Reputation is read from it. |
+| `USDC_SELLER_ACCOUNT` | *Optional.* A USDC-associated seller; when set, one seed agent is priced in USDC. |
 | `ANTHROPIC_API_KEY` | Used by the buying agent's planner and four of the five seller agents. From [console.anthropic.com](https://console.anthropic.com) — **not** a Claude Code subscription. An `ant auth login` profile works too. |
 
 Without Claude credentials the marketplace still runs: `crypto-price` needs no model, and the
@@ -274,9 +347,9 @@ the settlement header only after the handler returns.
 ## Tests
 
 ```bash
-npm test           # 74 tests — registry, paywall ordering, plan building, agents
+npm test           # 125 tests — registry, paywall ordering, plans, receipts, reputation, USDC
 npm run typecheck
-npm test -w web    # 8 tests — formatting and HashScan link building
+npm test -w web    # 13 tests — formatting, assets, reputation badges, HashScan links
 ```
 
 The tests that matter most pin the two safety properties: that an unknown slug 404s *before*
@@ -291,7 +364,9 @@ settlement.
 - **Single facilitator.** blocky402 is a third-party testnet service and the one runtime
   dependency outside your control.
 - **The gateway trusts sellers' upstreams.** A listing can point anywhere; there is no
-  sandboxing, rate limiting or reputation system.
+  sandboxing or rate limiting. Reputation (HCS receipts) shows whether an agent delivers, but it
+  doesn't judge whether its answers are any good.
+- **Reputation reads the latest 1,000 receipts** from the mirror node, cached for 10 seconds.
 - **No refunds.** Payment is per call and final; the protection is that failed calls don't
   settle in the first place.
 - **`node:sqlite` is still flagged experimental** in Node. It's used for zero-dependency
